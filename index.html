@@ -45,47 +45,63 @@
     <main id="view" tabindex="-1"></main>
   </div>
 
-  <button class="fab" hidden data-action="add" aria-label="Neue Ausgabe erfassen">
+  <button class="fab" hidden data-action="add" aria-label="Neue Buchung erfassen">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
   </button>
 
-  <!-- Erfassen / Bearbeiten -->
-  <dialog id="entryDlg" class="sheet" aria-labelledby="entryTitle">
+  <!-- Erfassen / Bearbeiten (Aufbau: Art · Datum · Betrag · Beschreibung · Kategorie · Notiz) -->
+  <dialog id="entryDlg" class="sheet entry" aria-labelledby="entryTitle">
     <form id="entryForm" method="dialog" novalidate>
-      <div class="sheet-head">
-        <h2 id="entryTitle">Neue Ausgabe</h2>
-        <button type="button" class="icon-btn small" data-close aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div class="entry-head">
+        <button type="button" class="icon-btn small" data-close aria-label="Zurück"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
+        <h2 id="entryTitle">Ausgaben</h2>
+        <button type="submit" class="head-save">Speichern</button>
       </div>
-      <div class="seg" role="tablist" aria-label="Art">
-        <button type="button" role="tab" data-type="expense">Ausgabe</button>
-        <button type="button" role="tab" data-type="income">Einnahme</button>
+      <div class="type-tabs" role="tablist" aria-label="Art der Buchung">
+        <button type="button" role="tab" data-type="income">Einnahmen</button>
+        <button type="button" role="tab" data-type="expense">Ausgaben</button>
       </div>
-      <label class="amount-field">
-        <span class="cur">CHF</span>
-        <input id="amt" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Betrag in CHF (Summen wie 12.50+3 möglich)">
-      </label>
-      <p class="field-error" id="amtErr" hidden>Bitte einen Betrag eingeben.</p>
-      <div class="block" id="quickBlock">
-        <div class="block-label">Häufig</div>
-        <div class="chips" id="quickChips"></div>
-      </div>
-      <div class="block" id="catBlock">
-        <div class="block-label">Rubrik</div>
-        <div class="catgrid" id="catGrid"></div>
-      </div>
-      <div class="block">
-        <div class="block-label" id="subLabel">Unterkategorie</div>
-        <div class="chips" id="subChips"></div>
-        <p class="field-error" id="subErr" hidden>Bitte eine Kategorie wählen.</p>
-      </div>
-      <div class="row2">
-        <label class="field"><span>Datum</span><input type="date" id="date" required></label>
-        <label class="field"><span>Notiz</span><input id="note" maxlength="120" placeholder="optional" autocomplete="off"></label>
-      </div>
-      <div class="sheet-actions">
-        <button type="button" class="btn ghost danger" id="delBtn" hidden>Löschen</button>
-        <span class="spacer"></span>
-        <button type="submit" class="btn primary">Speichern</button>
+      <div class="entry-body">
+        <div class="ef">
+          <label class="ef-l" for="date">Datum</label>
+          <div class="ef-box ef-date">
+            <input type="date" id="date" required>
+            <input type="time" id="time" aria-label="Uhrzeit (optional)">
+            <button type="button" class="chip-btn small" id="btnToday">Heute</button>
+          </div>
+        </div>
+        <div class="ef">
+          <label class="ef-l" for="amt">Betrag</label>
+          <div class="ef-box ef-amount"><span class="cur">CHF</span>
+            <input id="amt" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" enterkeyhint="next" aria-describedby="amtHint">
+          </div>
+          <p class="ef-hint" id="amtHint">Mehrere Beträge mit + zusammenzählen, z. B. 12.50+3.20</p>
+          <p class="field-error" id="amtErr" hidden>Bitte einen Betrag eingeben.</p>
+        </div>
+        <div class="ef">
+          <label class="ef-l" for="desc">Beschreibung</label>
+          <input class="ef-box" id="desc" maxlength="60" placeholder="Kurze Beschreibung" list="descList" autocomplete="off" enterkeyhint="done">
+          <datalist id="descList"></datalist>
+        </div>
+        <div class="ef">
+          <span class="ef-l" id="catLabel">Kategorie</span>
+          <button type="button" class="ef-box ef-select" id="catToggle" aria-expanded="false" aria-controls="catPicker" aria-labelledby="catLabel catValue"><span id="catValue">Kategorie wählen</span><i class="caret" aria-hidden="true"></i></button>
+          <div class="chips quick" id="quickChips" aria-label="Häufig verwendet"></div>
+          <div id="catPicker" class="cat-picker" hidden>
+            <div class="catgrid" id="catGrid"></div>
+            <div class="chips" id="subChips"></div>
+          </div>
+          <p class="field-error" id="subErr" hidden>Bitte eine Kategorie wählen.</p>
+        </div>
+        <div class="ef">
+          <label class="ef-l" for="note">Notiz</label>
+          <textarea class="ef-box" id="note" rows="3" maxlength="500" placeholder="Eine Notiz hinzufügen (optional)"></textarea>
+        </div>
+        <div class="sheet-actions">
+          <button type="button" class="btn ghost danger" id="delBtn" hidden>Löschen</button>
+          <span class="spacer"></span>
+          <button type="submit" class="btn primary">Speichern</button>
+        </div>
       </div>
     </form>
   </dialog>

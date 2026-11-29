@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -107,7 +107,9 @@ function validTx(t) {
     typeof t.cat === 'string' && typeof t.sub === 'string' && typeof t.amount === 'number' && isFinite(t.amount);
 }
 const normTx = t => {
-  const o = { id: t.id, date: t.date, type: t.type, cat: t.cat, sub: t.sub, amount: r2(t.amount), note: String(t.note || '').slice(0, 200), agg: !!t.agg };
+  const o = { id: t.id, date: t.date, type: t.type, cat: t.cat, sub: t.sub, amount: r2(t.amount), note: String(t.note || '').slice(0, 500), agg: !!t.agg };
+  if (t.desc) o.desc = String(t.desc).slice(0, 60);
+  if (/^\d{2}:\d{2}$/.test(t.time || '')) o.time = t.time;
   if (t.src) o.src = t.src; if (t.ts) o.ts = t.ts; if (t.geaendert) o.geaendert = t.geaendert;
   return o;
 };
@@ -650,15 +652,15 @@ function deltaBadge(v, note, plain = false) {
   const up = v >= 0;
   return `<div class="delta ${up ? 'up' : 'down'}"><i>${up ? ICON.up : ICON.down}</i>${plain ? '' : (up ? '+' : '')}${pct(v).replace('-', '−')} <small>${esc(note)}</small></div>`;
 }
-const sortTx = (a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0);
+const sortTx = (a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '') || (b.ts || 0) - (a.ts || 0);
 
-function txItem(t) {
+function txItem(t, withDate = true) {
   const c = catOf(t.cat);
-  const title = t.note ? esc(t.note) : esc(t.sub);
-  const sub = `${t.note ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : fmtDate(t.date)}`;
+  const title = esc(t.desc || t.sub);
+  const sub = `${t.desc ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : withDate ? fmtDate(t.date) : ''}${t.time ? (withDate || t.agg ? ' · ' : '') + t.time : ''}`.replace(/ · $/, '');
   return `<li><button class="txitem" data-action="edit" data-id="${esc(t.id)}">
     <span class="txicon" style="--cc:${t.type === 'income' ? 'var(--up)' : catColor(t.cat)}" aria-hidden="true">${c.icon}</span>
-    <span class="txmain"><b>${title}${t.agg ? '<span class="tag">Monatssumme</span>' : ''}</b><small>${sub}</small></span>
+    <span class="txmain"><b>${title}${t.agg ? '<span class="tag">Monatssumme</span>' : ''}</b><small>${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
     <span class="txamt ${t.type === 'income' ? 'in' : ''}">${money(t.amount)}</span>
   </button></li>`;
 }
@@ -770,7 +772,7 @@ function filteredTx() {
     (!f.month || t.date.startsWith(f.month)) &&
     (!f.cat || t.cat === f.cat) &&
     (!f.type || t.type === f.type) &&
-    (!q || `${t.cat} ${t.sub} ${t.note} ${money(t.amount)} ${t.amount}`.toLowerCase().includes(q))
+    (!q || `${t.cat} ${t.sub} ${t.desc || ''} ${t.note} ${money(t.amount)} ${t.amount}`.toLowerCase().includes(q))
   ).sort(sortTx);
 }
 function viewList() {
@@ -785,7 +787,7 @@ function viewList() {
       html += `${lastKey ? '</ul>' : ''}<div class="day-head"><span>${t.agg ? monthLabel(t.date.slice(0, 7)) + ' · Excel-Import' : fmtDate(t.date)}</span><span>${daySum ? 'CHF ' + money(daySum) : ''}</span></div><ul class="txlist">`;
       lastKey = key;
     }
-    html += txItem(t);
+    html += txItem(t, false);
   }
   if (lastKey) html += '</ul>';
   return `
@@ -798,7 +800,7 @@ function viewList() {
       <option value="">Ein- & Ausgaben</option><option value="expense" ${f.type === 'expense' ? 'selected' : ''}>Ausgaben</option><option value="income" ${f.type === 'income' ? 'selected' : ''}>Einnahmen</option></select></label>
     <button class="tb has-lbl" data-action="export-list" aria-label="Als CSV exportieren">${ICON.exp}<span class="lbl">Export</span></button>
     <span class="tb-spacer"></span>
-    <form class="search" role="search" data-form="listsearch">${ICON.search}<input name="q" value="${esc(f.q)}" placeholder="Suchen (Notiz, Kategorie, Betrag)" aria-label="Buchungen durchsuchen"></form>
+    <form class="search" role="search" data-form="listsearch">${ICON.search}<input name="q" value="${esc(f.q)}" placeholder="Suchen (Beschreibung, Notiz, Betrag)" aria-label="Buchungen durchsuchen"></form>
   </div>
   <section class="card">
     <div class="card-head"><h2>${list.length} ${list.length === 1 ? 'Buchung' : 'Buchungen'}</h2><span class="sub">Ausgaben CHF ${money(sumE)}${sumI ? ` · Einnahmen CHF ${money(sumI)}` : ''}</span></div>
@@ -913,7 +915,7 @@ function daysChart(el, w, h, id) {
   const vals = days.map(d => m.days[d] || 0);
   return barSet(vals, days.map(d => +d.slice(8)), {
     w, h, id, color: 'var(--accent)', labelEvery: w < 500 ? 5 : 2,
-    tip: i => `<b>${fmtDate(days[i])}</b>${tipRow('Ausgaben', 'CHF ' + money(vals[i]))}${S.tx.filter(t => t.date === days[i] && !t.agg && t.type !== 'income').slice(0, 5).map(t => tipRow(t.note || t.sub, money(t.amount), catColor(t.cat))).join('')}`,
+    tip: i => `<b>${fmtDate(days[i])}</b>${tipRow('Ausgaben', 'CHF ' + money(vals[i]))}${S.tx.filter(t => t.date === days[i] && !t.agg && t.type !== 'income').slice(0, 5).map(t => tipRow(t.desc || t.note || t.sub, money(t.amount), catColor(t.cat))).join('')}`,
     onClick: i => 'day:' + days[i],
   });
 }
@@ -1009,49 +1011,63 @@ function onChartPointer(e) {
 }
 
 /* ================= Erfassen / Bearbeiten ================= */
-const ED = { id: null, type: 'expense', cat: null, sub: null };
+const ED = { id: null, type: 'expense', cat: null, sub: null, picker: false };
+const nowTime = () => new Date().toTimeString().slice(0, 5);
 
-function openEntry(t = null) {
+function openEntry(t = null, type = 'expense') {
   if (!data) return;
   const dlg = $('#entryDlg');
   ED.id = t?.id || null;
-  ED.type = t?.type || 'expense';
-  ED.cat = t?.cat || null;
+  ED.type = t?.type || type;
+  ED.cat = t?.cat || (ED.type === 'income' ? INCOME.id : null);
   ED.sub = t?.sub || null;
   ED.orig = t || null;
+  ED.picker = false;
+  const date = t?.date || (S.month === curMonth() ? todayStr() : `${S.month}-01`);
+  $('#date').value = date;
+  $('#time').value = t ? (t.time || '') : (date === todayStr() ? nowTime() : '');
   $('#amt').value = t ? String(t.amount.toFixed(2)) : '';
-  $('#date').value = t?.date || (S.month === curMonth() ? todayStr() : `${S.month}-01`);
+  $('#desc').value = t?.desc || '';
   $('#note').value = t?.note || '';
   $('#delBtn').hidden = !t;
   $('#amtErr').hidden = true; $('#subErr').hidden = true;
+  // Vorschläge für die Beschreibung: zuletzt verwendete Texte
+  $('#descList').innerHTML = [...new Set(S.tx.filter(x => x.desc).sort(sortTx).map(x => x.desc))].slice(0, 40).map(d => `<option value="${esc(d)}">`).join('');
   renderEntry();
   dlg.showModal();
+  dlg.scrollTop = 0;
   if (!t) $('#amt').focus(); // synchron, damit iOS die Tastatur öffnet
-  else $('#entryDlg .sheet-head button').focus();
+  else $('#entryDlg [data-close]').focus();
 }
 function renderEntry() {
   const inc = ED.type === 'income';
-  $('#entryTitle').textContent = ED.id ? 'Buchung bearbeiten' : inc ? 'Neue Einnahme' : 'Neue Ausgabe';
-  $$('#entryDlg .seg button').forEach(b => b.setAttribute('aria-selected', b.dataset.type === ED.type));
-  $('#catBlock').hidden = inc;
-  $('#quickBlock').hidden = inc || !!ED.id;
-  if (inc) ED.cat = INCOME.id;
-  // Häufig verwendete Kategorien (letzte 120 Tage)
+  $('#entryTitle').textContent = ED.id ? 'Buchung bearbeiten' : inc ? 'Einnahmen' : 'Ausgaben';
+  $$('#entryDlg .type-tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.type === ED.type));
+  // Kategorie-Feld (wie ein Auswahlfeld)
+  const v = $('#catValue');
+  v.classList.toggle('placeholder', !ED.sub);
+  v.textContent = ED.sub ? (inc ? `${INCOME.icon} ${ED.sub}` : `${catOf(ED.cat).icon} ${ED.cat} › ${ED.sub}`)
+    : ED.cat && !inc ? `${catOf(ED.cat).icon} ${ED.cat} › Unterkategorie wählen` : 'Kategorie wählen';
+  $('#catToggle').setAttribute('aria-expanded', ED.picker);
+  $('#catPicker').hidden = !ED.picker;
+  // Häufig verwendet (letzte 120 Tage)
   const since = new Date(Date.now() - 120 * 864e5).toLocaleDateString('sv-SE');
   const cnt = {};
-  S.tx.forEach(t => { if (!t.agg && t.type === 'expense' && t.date >= since) cnt[t.cat + '|' + t.sub] = (cnt[t.cat + '|' + t.sub] || 0) + 1; });
-  let quick = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(e => e[0]).slice(0, 6);
-  for (const d of DEFAULT_QUICK) if (quick.length < 6 && !quick.includes(d)) quick.push(d);
+  S.tx.forEach(t => { if (!t.agg && t.type === ED.type && t.date >= since) cnt[t.cat + '|' + t.sub] = (cnt[t.cat + '|' + t.sub] || 0) + 1; });
+  const quick = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(e => e[0]).slice(0, 6);
+  const defaults = inc ? INCOME.subs.slice(0, 4).map(s => INCOME.id + '|' + s) : DEFAULT_QUICK;
+  for (const d of defaults) if (quick.length < 6 && !quick.includes(d)) quick.push(d);
+  $('#quickChips').hidden = ED.picker;
   $('#quickChips').innerHTML = quick.map(k => {
     const [c, s] = k.split('|');
     return `<button type="button" class="chip-btn" data-quick="${esc(k)}" aria-pressed="${ED.cat === c && ED.sub === s}"><span aria-hidden="true">${catOf(c).icon}</span>${esc(s)}</button>`;
   }).join('');
+  $('#catGrid').hidden = inc;
   $('#catGrid').innerHTML = CATS.map(c => `<button type="button" class="cat-btn" data-cat="${esc(c.id)}" aria-pressed="${ED.cat === c.id}"><span class="em" aria-hidden="true">${c.icon}</span>${esc(c.id)}</button>`).join('');
   const subs = ED.cat ? subsFor(ED.cat) : [];
-  $('#subLabel').textContent = inc ? 'Kategorie' : ED.cat ? `Unterkategorie · ${ED.cat}` : 'Unterkategorie';
   $('#subChips').innerHTML = ED.cat
     ? subs.map(s => `<button type="button" class="chip-btn" data-sub="${esc(s)}" aria-pressed="${ED.sub === s}">${esc(s)}</button>`).join('') + `<button type="button" class="chip-btn" data-newsub>${ICON.plus.replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:2"')} Eigene</button>`
-    : '<span class="faint" style="font-size:14px;margin-left:4px">Zuerst eine Rubrik wählen – oder oben einen häufigen Eintrag antippen.</span>';
+    : '<span class="faint" style="font-size:14px;margin-left:4px">Zuerst eine Rubrik wählen.</span>';
 }
 function parseAmount(s) {
   const clean = String(s).replace(/[’'\s]/g, '').replace(/,/g, '.');
@@ -1067,14 +1083,16 @@ function saveEntry(e) {
   const okAmt = amount > 0, okSub = !!(ED.cat && ED.sub);
   $('#amtErr').hidden = okAmt; $('#subErr').hidden = okSub;
   if (!okAmt) { $('#amt').focus(); return; }
-  if (!okSub) return;
+  if (!okSub) { ED.picker = true; renderEntry(); $('#subErr').hidden = false; $('#catToggle').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   const date = $('#date').value || todayStr();
   const o = ED.orig || {};
-  const t = normTx({ ...o, id: ED.id || uid(), date, type: ED.type, cat: ED.cat, sub: ED.sub, amount, note: $('#note').value.trim(), ts: o.ts || Date.now(), agg: ED.orig ? !!o.agg : false });
+  const base = { ...o };
+  ['desc', 'time'].forEach(k => { base[k] = undefined; });
+  const t = normTx({ ...base, id: ED.id || uid(), date, time: $('#time').value, type: ED.type, cat: ED.cat, sub: ED.sub, amount, desc: $('#desc').value.trim(), note: $('#note').value.trim(), ts: o.ts || Date.now(), agg: ED.orig ? !!o.agg : false });
   $('#entryDlg').close();
   if (!ED.orig && date.slice(0, 7) !== S.month && S.view === 'home') S.month = date.slice(0, 7);
   upsertTx(t);
-  toast(`${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.sub}`, ED.orig ? null : () => removeTx([t.id]));
+  toast(`${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.desc || t.sub}`, ED.orig ? null : () => removeTx([t.id]));
 }
 function deleteEntry() {
   const t = ED.orig; if (!t) return;
@@ -1130,8 +1148,8 @@ function onSettingsAction(act) {
 /* ================= CSV-Export ================= */
 function exportCSV(list, name) {
   const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
-  const rows = [['Datum', 'Art', 'Rubrik', 'Unterkategorie', 'Betrag', 'Notiz', 'Monatssumme'].join(';')];
-  [...list].sort((a, b) => a.date.localeCompare(b.date)).forEach(t => rows.push([t.date, t.type === 'income' ? 'Einnahme' : 'Ausgabe', q(t.cat), q(t.sub), t.amount.toFixed(2), q(t.note), t.agg ? 'ja' : ''].join(';')));
+  const rows = [['Datum', 'Uhrzeit', 'Art', 'Rubrik', 'Unterkategorie', 'Beschreibung', 'Betrag', 'Notiz', 'Monatssumme'].join(';')];
+  [...list].sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '')).forEach(t => rows.push([t.date, t.time || '', t.type === 'income' ? 'Einnahme' : 'Ausgabe', q(t.cat), q(t.sub), q(t.desc), t.amount.toFixed(2), q(t.note), t.agg ? 'ja' : ''].join(';')));
   downloadFile(new File(['﻿' + rows.join('\r\n')], name, { type: 'text/csv;charset=utf-8' }));
 }
 
@@ -1225,26 +1243,29 @@ function bindEvents() {
   $('#delBtn').addEventListener('click', deleteEntry);
   $('#entryDlg').addEventListener('click', e => {
     const tb = e.target.closest('[data-type]');
-    if (tb) { if (ED.type !== tb.dataset.type) { ED.type = tb.dataset.type; ED.cat = ED.type === 'income' ? INCOME.id : null; ED.sub = null; } renderEntry(); return; }
-    const q = e.target.closest('[data-quick]');
-    if (q) {
-      [ED.cat, ED.sub] = q.dataset.quick.split('|'); renderEntry(); $('#subErr').hidden = true;
-      if (parseAmount($('#amt').value) > 0) $('#entryForm').requestSubmit(); // Betrag + Schnellwahl = sofort speichern
-      return;
+    if (tb) {
+      if (ED.type !== tb.dataset.type) { ED.type = tb.dataset.type; ED.cat = ED.type === 'income' ? INCOME.id : null; ED.sub = null; ED.picker = false; }
+      renderEntry(); return;
     }
+    if (e.target.closest('#catToggle')) { ED.picker = !ED.picker; renderEntry(); return; }
+    if (e.target.closest('#btnToday')) { $('#date').value = todayStr(); $('#time').value = nowTime(); return; }
+    const q = e.target.closest('[data-quick]');
+    if (q) { [ED.cat, ED.sub] = q.dataset.quick.split('|'); ED.picker = false; renderEntry(); $('#subErr').hidden = true; return; }
     const c = e.target.closest('[data-cat]');
-    if (c && c.closest('#catGrid')) { ED.cat = c.dataset.cat; ED.sub = null; const subs = subsFor(ED.cat); if (subs.length === 1) ED.sub = subs[0]; renderEntry(); return; }
+    if (c && c.closest('#catGrid')) { ED.cat = c.dataset.cat; ED.sub = null; const subs = subsFor(ED.cat); if (subs.length === 1) { ED.sub = subs[0]; ED.picker = false; } renderEntry(); if (ED.picker) $('#subChips').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
     const s = e.target.closest('[data-sub]');
-    if (s) { ED.sub = s.dataset.sub; renderEntry(); $('#subErr').hidden = true; return; }
+    if (s) { ED.sub = s.dataset.sub; ED.picker = false; renderEntry(); $('#subErr').hidden = true; return; }
     if (e.target.closest('[data-newsub]')) {
       const name = (prompt(`Neue Unterkategorie für «${ED.cat}»:`) || '').trim().slice(0, 40);
       if (!name) return;
       const cs = S.settings.customSubs ||= {};
       if (!(cs[ED.cat] ||= []).includes(name)) { cs[ED.cat].push(name); data.stand.settings = stamp(); save(); }
-      ED.sub = name; renderEntry();
+      ED.sub = name; ED.picker = false; renderEntry();
     }
   });
-  $('#amt').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#entryForm').requestSubmit(); } });
+  // Enter springt weiter statt zu speichern (die Notiz darf mehrzeilig sein)
+  $('#amt').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#desc').focus(); } });
+  $('#desc').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
 
   // Tooltips
   document.addEventListener('pointermove', onChartPointer, { passive: true });
