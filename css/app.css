@@ -511,3 +511,5 @@ dialog.sheet > .sheet-head { padding-bottom: 0; }
 .howto ol { padding-left: 20px; line-height: 1.6; }
 .howto a { color: var(--accent); }
 @media (max-width: 760px) { .top-actions { gap: 6px; } .top-actions .icon-btn { width: 42px; height: 42px; } }
+.family-hint { background: var(--accent-soft); border-radius: 14px; padding: 10px 14px; font-size: 14px; margin: 12px 0 0; }
+.family-hint a { color: var(--accent); }

@@ -107,13 +107,14 @@
       <p class="muted" style="margin:0 0 14px;font-size:14px">Handy und PC gleichen sich über dein privates GitHub-Repository ab – beim Öffnen, nach jeder Buchung und jede Minute. Ohne Internet wird später nachgeholt.</p>
       <label class="field"><span>Repository</span><input id="cRepo" autocomplete="off" spellcheck="false"></label>
       <label class="field" style="margin-top:10px"><span>Zugangsschlüssel</span><input id="cToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+      <p id="cFamily" class="family-hint" hidden><b>Schlüssel der Familienfinanzen gefunden.</b> Feld leer lassen und «Verbinden» – vorher auf GitHub beim bestehenden Schlüssel unter «Repository access» zusätzlich <b>cashflow-daten</b> auswählen und speichern (<a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Schlüssel öffnen</a>).</p>
       <details class="howto"><summary>So erstellst du den Zugangsschlüssel (einmalig, ca. 2 Min.)</summary>
         <ol>
           <li>Auf <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → Fine-grained token erstellen</a> anmelden.</li>
-          <li>Name z. B. «Cashflow», Ablauf z. B. 1 Jahr.</li>
+          <li>Name z. B. «Cashflow» (muss eindeutig sein), Ablauf z. B. 1 Jahr.</li>
           <li>Repository access: <b>Only select repositories</b> → <b>cashflow-daten</b>.</li>
           <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
-          <li>«Generate token», Schlüssel kopieren und hier einfügen. Derselbe Schlüssel kann auf Handy und PC verwendet werden.</li>
+          <li>«Generate token» – erscheint ein Fehler, steht er ganz oben auf der Seite. Schlüssel kopieren und hier einfügen. Derselbe Schlüssel kann auf Handy und PC verwendet werden.</li>
         </ol>
         <p>Tipp: Du kannst auch deinen bestehenden Schlüssel der Familienfinanzen bearbeiten und dort zusätzlich <b>cashflow-daten</b> freigeben.</p>
       </details>

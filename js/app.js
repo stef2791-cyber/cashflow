@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -315,9 +315,14 @@ function cloudUi() {
   else if (!/übernommen/.test($('#banner').textContent) && !(MODE === 'dir' && !dir)) banner('');
   refreshChrome();
 }
+// Familienfinanzen läuft auf derselben Adresse (stef2791-cyber.github.io) – deren Schlüssel kann mitbenutzt werden,
+// sobald er auf GitHub zusätzlich für cashflow-daten freigegeben ist.
+const familyToken = () => { try { return JSON.parse(localStorage.getItem('ff-cloud'))?.token || ''; } catch (e) { return ''; } };
 function openCloudDlg() {
   $('#cRepo').value = cloud?.repo || CLOUD_REPO; $('#cToken').value = '';
-  $('#cToken').placeholder = cloudOn() ? 'gespeichert – nur zum Ändern neu eingeben' : 'github_pat_…';
+  const ff = !cloudOn() && familyToken();
+  $('#cToken').placeholder = cloudOn() ? 'gespeichert – nur zum Ändern neu eingeben' : ff ? 'leer lassen = Schlüssel der Familienfinanzen' : 'github_pat_…';
+  $('#cFamily').hidden = !ff;
   $('#cOff').hidden = !cloudOn(); $('#cMsg').textContent = '';
   if ($('#settingsDlg').open) $('#settingsDlg').close();
   $('#cloudDlg').showModal();
@@ -331,14 +336,19 @@ function disconnectCloud() {
 }
 async function connectCloud(ev) {
   ev.preventDefault();
-  const cfg = { repo: $('#cRepo').value.trim() || CLOUD_REPO, token: $('#cToken').value.trim() || cloud?.token || '' };
+  const cfg = { repo: $('#cRepo').value.trim() || CLOUD_REPO, token: $('#cToken').value.trim() || cloud?.token || familyToken() };
   if (!cfg.token) { $('#cMsg').textContent = 'Bitte den Zugangsschlüssel einfügen.'; return; }
   $('#cMsg').textContent = 'Verbindung wird geprüft …'; $('#cOk').disabled = true;
   try {
     await ghApi(cfg, ''); await ghApi(cfg, '/contents/' + encodeURIComponent(CLOUD_PATH), { allow404: true });
     cloud = cfg; try { localStorage.setItem('cf-cloud', JSON.stringify(cfg)); } catch (e) {}
     $('#cloudDlg').close(); await cloudSync();
-  } catch (e) { $('#cMsg').textContent = (e instanceof TypeError ? 'Keine Verbindung zu GitHub.' : e.message); }
+  } catch (e) {
+    const usedFamily = !$('#cToken').value.trim() && !cloud?.token && cfg.token === familyToken();
+    $('#cMsg').textContent = e instanceof TypeError ? 'Keine Verbindung zu GitHub.'
+      : usedFamily && (e.status === 403 || e.status === 404) ? 'Der Familienfinanzen-Schlüssel hat noch keinen Zugriff: auf GitHub beim Schlüssel unter «Repository access» zusätzlich cashflow-daten auswählen und speichern.'
+      : e.message;
+  }
   $('#cOk').disabled = false;
 }
 
