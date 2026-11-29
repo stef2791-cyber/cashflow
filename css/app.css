@@ -548,3 +548,55 @@ textarea.ef-box { resize: vertical; font: inherit; font-size: 16px; line-height:
   .entry-head { padding-top: max(12px, env(safe-area-inset-top)); }
   .entry-body { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- Usability-Überarbeitung (Handy zuerst) ---------- */
+@media (max-width: 760px) { .desk-only { display: none !important; } }
+@media (min-width: 761px) { .mob-only { display: none !important; } }
+.tb:disabled { opacity: .35; cursor: default; }
+.today-pill { font-weight: 600; }
+.budget-hint { display: flex; justify-content: space-between; gap: 8px; margin: -2px 0 6px 38px; font-size: 12.5px; color: var(--ink-3); }
+.over-txt { color: var(--hot); font-weight: 600; }
+.idle-cats { margin: 10px 2px 0; font-size: 13.5px; color: var(--ink-3); }
+.total-row.foot { border: 0; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 16px; }
+.total-row.foot .lbl, .total-row.foot .val { font-size: 18px; }
+.gstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; margin-top: 16px; }
+.gstats > div { background: var(--card-2); border-radius: 16px; padding: 10px 12px; text-align: center; }
+.gstats small { display: block; color: var(--ink-3); font-size: 12.5px; }
+.gstats b { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.gauge-note .linkbtn { font-size: 13px; }
+.mini-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.mini-kpis > div { background: var(--card-2); border-radius: 16px; padding: 10px 12px; }
+.mini-kpis small { display: block; color: var(--ink-3); font-size: 12px; }
+.mini-kpis b { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.empty small { color: var(--ink-3); }
+@media (prefers-color-scheme: dark) { .pb.prev { background: #4a4a56; } }
+
+@media (max-width: 760px) {
+  /* Wichtigstes zuerst: Budget → Monat → letzte Buchungen → Tagesverlauf → Vergleiche */
+  .home-grid .c-gauge { order: 1; } .home-grid .c-month { order: 2; } .home-grid .c-recent { order: 3; }
+  .home-grid .c-days { order: 4; } .home-grid .c-plan { order: 5; } .home-grid .c-inc { order: 6; } .home-grid .c-save { order: 7; }
+  .page-head { margin: 20px 0 14px; }
+  .page-head h1 { font-size: 30px; }
+  .home-toolbar { flex-wrap: nowrap; margin-bottom: 14px; }
+  .home-toolbar .tb.tb-select { flex: 1 1 auto; }
+  .card-head { min-height: 0; margin-bottom: 12px; }
+  .gauge-wrap { padding-top: 0; }
+  .gauge { width: min(100%, 290px); }
+  .gauge-center .hero { font-size: 40px; }
+  .gauge-center .lbl { font-size: 16px; margin-top: 4px; }
+  .legend { margin-top: 10px; font-size: 14px; gap: 14px; }
+  .legend .dot { width: 11px; height: 11px; }
+  .tree-row { font-size: 17px; padding-top: 10px; }
+  .plan { padding-top: 16px; }
+  .plan-head { padding: 0 16px 12px; }
+  .plan-head .hero { font-size: 40px; }
+  .plan-cols { height: 150px; }
+  .badge-round { width: 46px; height: 46px; font-size: 12px; }
+  /* Linien-Karten: Zahl oben, Kurve darunter über die ganze Breite */
+  .line-card { min-height: 0; padding-bottom: 12px; }
+  .line-body { display: flex; flex-direction: column; min-height: 0; }
+  .line-body .line-figure { position: static; order: 1; }
+  .line-body .chart { position: relative; inset: auto; order: 2; height: 120px; margin-top: 8px; }
+  .line-figure .hero { font-size: 36px; }
+  .delta { margin-top: 6px; font-size: 15px; }
+}

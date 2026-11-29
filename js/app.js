@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -451,8 +451,7 @@ function buildIndex() {
 const M = mk => IDX[mk] || { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0 };
 const firstMonth = () => Object.keys(IDX).sort()[0] || curMonth();
 const allMonthsDesc = () => {
-  const out = []; let k = curMonth(); const last = Object.keys(IDX).sort().pop();
-  if (last && last > k) k = last;
+  const out = []; let k = curMonth();
   const f = firstMonth();
   while (k >= f) { out.push(k); k = addMonths(k, -1); }
   return out;
@@ -519,20 +518,25 @@ function viewHome() {
   const mk = S.month, m = M(mk), prev = M(addMonths(mk, -1));
   const B = budgetTotal(), bud = budgets();
   const save = m.inc - m.exp, rate = m.inc ? save / m.inc : NaN;
-  const cats = CATS.map(c => ({ c, v: m.cats[c.id] || 0 })).filter(x => x.v > 0 || (bud[x.c.id] || 0) > 0).sort((a, b) => b.v - a.v);
-  if (!S.open.size && cats[0]) S.open.add(cats[0].c.id);
+  const isCur = mk === curMonth();
+  const day = +todayStr().slice(8, 10), dim = daysIn(mk);
 
-  const tree = cats.map(({ c, v }) => {
-    const open = S.open.has(c.id), b = +bud[c.id] || 0, ratio = b ? v / b : (v ? 1 : 0);
+  // Rubriken: mit Ausgaben als Baum, ohne Ausgaben als eine ruhige Zeile
+  const all = CATS.map(c => ({ c, v: m.cats[c.id] || 0, b: +bud[c.id] || 0 }));
+  const cats = all.filter(x => x.v > 0).sort((a, b) => b.v - a.v);
+  const idle = all.filter(x => !x.v && x.b > 0);
+  if (!S.open.size && cats[0]) S.open.add(cats[0].c.id);
+  const tree = cats.map(({ c, v, b }) => {
+    const open = S.open.has(c.id), ratio = b ? v / b : 1, over = b && v > b;
     const subs = subsFor(c.id).map(s => [s, m.subs[c.id + '|' + s] || 0]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
     return `<li>
       <button class="tree-row" data-action="toggle" data-cat="${esc(c.id)}" aria-expanded="${open}">
         <span class="car"></span><span class="dot" style="background:${catColor(c.id)}"></span>
         <span>${esc(c.id)}</span><span class="v">${money(v)}</span>
       </button>
-      <div class="bar ${ratio > 1 ? 'over' : ''}" title="${b ? `Budget CHF ${money0(b)} · ${pct(ratio)}` : 'kein Budget'}"><i style="width:${Math.min(100, ratio * 100)}%;background:${catColor(c.id)}"></i></div>
-      ${open ? `${b ? `<div class="budget-hint">${money0(v)} von ${money0(b)} Budget${ratio > 1 ? ' · überzogen' : ''}</div>` : ''}
-        <ul class="subs">${subs.map(([s, sv]) => `<li><span>${esc(s)}</span><span>${money(sv)}</span></li>`).join('') || '<li><span>Noch keine Ausgaben</span></li>'}</ul>` : ''}
+      <div class="bar ${over ? 'over' : ''}"><i style="width:${Math.min(100, ratio * 100)}%;background:${catColor(c.id)}"></i></div>
+      ${b ? `<div class="budget-hint"><span>${money0(v)} von ${money0(b)}</span>${over ? `<span class="over-txt">⚠ ${money0(v - b)} über Budget</span>` : `<span>${money0(b - v)} übrig</span>`}</div>` : ''}
+      ${open ? `<ul class="subs">${subs.map(([s, sv]) => `<li><span>${esc(s)}</span><span>${money(sv)}</span></li>`).join('')}</ul>` : ''}
     </li>`;
   }).join('');
 
@@ -541,50 +545,59 @@ function viewHome() {
   const maxBar = Math.max(prev.exp, m.exp, B, 1);
   const h = v => Math.max(3, (v / maxBar) * 100);
 
-  // Gauge-Werte
-  const isCur = mk === curMonth();
-  const day = +todayStr().slice(8, 10), dim = daysIn(mk);
+  // Budget-Anzeige
   const forecast = isCur && day >= 7 && m.daily ? Math.max(m.exp, m.exp / day * dim) : m.exp;
   const avail = B - m.exp;
+  const today = isCur ? (m.days[todayStr()] || 0) : 0;
+  const daysLeft = isCur ? dim - day + 1 : 0;
+  const stats = isCur
+    ? [['Heute', 'CHF ' + money0(today)], ['Pro Tag frei', avail > 0 ? 'CHF ' + money0(avail / daysLeft) : '–'], ['Vom Budget', B ? nf0.format(m.exp / B * 100) + ' %' : '–']]
+    : [['Ausgegeben', 'CHF ' + money0(m.exp)], ['Ø pro Tag', 'CHF ' + money0(m.exp / dim)], ['Vom Budget', B ? nf0.format(m.exp / B * 100) + ' %' : '–']];
+  const legend = [[m.exp > 0, 'var(--hot)', 'Ausgegeben'], [forecast > m.exp, 'var(--sun)', 'Hochrechnung'], [B > Math.max(m.exp, forecast), 'var(--accent)', 'Puffer']]
+    .filter(x => x[0]).map(([, col, lbl]) => `<span><i class="dot" style="background:${col}"></i>${lbl}</span>`).join('');
 
-  // Einnahmen / Sparen (letzte 12 Monate)
+  // Einnahmen (Vergleich mit dem Ø der 11 Vormonate)
   const months12 = Array.from({ length: 12 }, (_, i) => addMonths(mk, i - 11));
   const incAvg = avgOf(months12.slice(0, 11).map(k => M(k).inc), months12.slice(0, 11));
   const incDelta = incAvg ? (m.inc - incAvg) / incAvg : NaN;
 
-  const recent = [...S.tx].filter(t => !t.agg).sort(sortTx).slice(0, 6);
-  const recentAny = recent.length ? recent : [...S.tx].sort(sortTx).slice(0, 6);
+  // Nur echte Einzelbuchungen – die Excel-Monatssummen stehen unter «Buchungen»
+  const recent = S.tx.filter(t => !t.agg).sort(sortTx).slice(0, 5);
+  const showDays = m.daily || isCur;
 
   return `
   <section class="page-head">
     <h1>${greeting()}</h1>
     <button class="btn primary big" data-action="add">${ICON.plus} Neue Ausgabe</button>
   </section>
-  <div class="toolbar">
+  <div class="toolbar home-toolbar">
     <button class="tb round" data-action="month" data-d="-1" aria-label="Vorheriger Monat">${ICON.chevL}</button>
     ${monthSelect()}
-    <button class="tb round" data-action="month" data-d="1" aria-label="Nächster Monat">${ICON.chev}</button>
-    <button class="tb has-lbl" data-action="export-month" aria-label="Als CSV exportieren">${ICON.exp}<span class="lbl">Export</span></button>
+    <button class="tb round" data-action="month" data-d="1" aria-label="Nächster Monat" ${isCur ? 'disabled' : ''}>${ICON.chev}</button>
+    ${isCur ? '' : `<button class="tb today-pill" data-action="today-month">Heute</button>`}
+    <button class="tb desk-only" data-action="export-month">${ICON.exp} Export</button>
     <span class="tb-spacer"></span>
-    <form class="search" role="search" data-form="search">${ICON.search}<input name="q" placeholder="Suchen" aria-label="Buchungen durchsuchen"></form>
+    <form class="search desk-only" role="search" data-form="search">${ICON.search}<input name="q" placeholder="Suchen" aria-label="Buchungen durchsuchen"></form>
   </div>
 
-  <div class="grid">
-    <section class="card row-2" aria-labelledby="h-month">
-      <div class="card-head"><h2 id="h-month">Mein Monat</h2><button class="link-pill filled" data-action="add">${ICON.plus} Erfassen</button></div>
-      <div class="mcard" aria-hidden="true">
+  <div class="grid home-grid">
+    <section class="card row-2 c-month" aria-labelledby="h-month">
+      <div class="card-head"><h2 id="h-month">Mein Monat</h2><button class="link-pill filled desk-only" data-action="add">${ICON.plus} Erfassen</button></div>
+      <div class="mcard desk-only" aria-hidden="true">
         <div class="strip"><div class="dots"><i></i><i></i></div><div><small>Sparquote</small><b>${isNaN(rate) ? '–' : pct(rate)}</b></div></div>
         <div class="face">
           <div class="brand"><strong>${MN[mkM(mk) - 1]}</strong>${ICON.nfc}</div>
           <div class="bottom"><div><small>Einnahmen</small><b>${money(m.inc)}</b></div><span class="chip">${String(mkM(mk)).padStart(2, '0')}/${String(mkY(mk)).slice(2)}</span></div>
         </div>
       </div>
+      <div class="mini-kpis mob-only"><div><small>Einnahmen</small><b>${money0(m.inc)}</b></div><div><small>Sparbetrag</small><b>${save < 0 ? '−' : ''}${money0(Math.abs(save))}</b></div><div><small>Sparquote</small><b>${isNaN(rate) ? '–' : pct(rate)}</b></div></div>
       <div class="total-row"><span class="lbl">${ICON.wallet} Ausgaben</span><span class="val">CHF ${money(m.exp)}</span></div>
       ${cats.length ? `<ul class="tree">${tree}</ul>` : `<div class="empty">Noch keine Ausgaben in ${monthLabel(mk)}.<br><button class="btn primary" data-action="add">${ICON.plus} Erste Ausgabe erfassen</button></div>`}
-      <div class="total-row" style="border:0;border-top:1px solid var(--line);margin-top:10px;padding-top:16px"><span class="lbl" style="font-size:18px">Sparbetrag</span><span class="val" style="font-size:18px">CHF ${money(save)}</span></div>
+      ${idle.length ? `<p class="idle-cats">Ohne Ausgaben: ${idle.map(x => esc(x.c.id)).join(', ')}</p>` : ''}
+      <div class="total-row foot desk-only"><span class="lbl">Sparbetrag</span><span class="val">CHF ${money(save)}</span></div>
     </section>
 
-    <section class="card" aria-labelledby="h-plan">
+    <section class="card c-plan" aria-labelledby="h-plan">
       <div class="card-head"><h2 id="h-plan">Ausgabenplan</h2><button class="link-pill" data-nav="analyse">Details ${ICON.chev}</button></div>
       <div class="plan">
         <div class="plan-head"><div class="hero"><span class="cur-faint">CHF</span>${short(m.exp)}</div><p>Ausgaben<br>im ${MN[mkM(mk) - 1]}</p></div>
@@ -596,23 +609,20 @@ function viewHome() {
       </div>
     </section>
 
-    <section class="card" aria-labelledby="h-gauge">
-      <h2 id="h-gauge" class="sr-only">Budget verfügbar</h2>
+    <section class="card c-gauge" aria-labelledby="h-gauge">
+      <div class="card-head mob-only"><h2 id="h-gauge">Budget ${MN[mkM(mk) - 1]}</h2><button class="link-pill" data-action="settings">Anpassen</button></div>
       <div class="gauge-wrap">
         <div class="gauge">${gaugeSVG(m.exp, forecast, B)}
           <div class="gauge-center"><div class="hero"><span class="cur-faint">CHF</span>${money0(Math.abs(avail))}</div>
           <div class="lbl ${avail < 0 ? 'neg' : ''}">${avail < 0 ? 'über Budget' : 'Verfügbar'}</div></div>
         </div>
-        <div class="legend">
-          <span><i class="dot" style="background:var(--hot)"></i>Ausgegeben</span>
-          <span><i class="dot" style="background:var(--sun)"></i>Hochrechnung</span>
-          <span><i class="dot" style="background:var(--accent)"></i>Puffer</span>
-        </div>
-        <p class="gauge-note">${isCur ? (day >= 7 && m.daily ? `Hochrechnung bis Monatsende: CHF ${money0(forecast)}` : 'Hochrechnung ab dem 7. Tag') : `Budget ${monthLabel(mk)}: CHF ${money0(B)}`}</p>
+        ${legend ? `<div class="legend">${legend}</div>` : ''}
+        <div class="gstats">${stats.map(([l, v]) => `<div><small>${l}</small><b>${v}</b></div>`).join('')}</div>
+        <p class="gauge-note">${forecast > m.exp ? `Hochrechnung bis Monatsende: CHF ${money0(forecast)} · ` : ''}Budget CHF ${money0(B)} <button class="linkbtn desk-only" data-action="settings">anpassen</button></p>
       </div>
     </section>
 
-    <section class="card line-card" aria-labelledby="h-inc">
+    <section class="card line-card c-inc" aria-labelledby="h-inc">
       <div class="card-head"><h2 id="h-inc">Einnahmen</h2><span class="sub">12 Monate</span></div>
       <div class="line-body">
         <div class="chart" data-chart="line" data-key="inc" data-mk="${mk}"></div>
@@ -621,7 +631,7 @@ function viewHome() {
       </div>
     </section>
 
-    <section class="card line-card purple" aria-labelledby="h-save">
+    <section class="card line-card purple c-save" aria-labelledby="h-save">
       <div class="card-head"><h2 id="h-save">Sparbetrag</h2><span class="sub">12 Monate</span></div>
       <div class="line-body">
         <div class="chart" data-chart="line" data-key="save" data-mk="${mk}" data-on="purple"></div>
@@ -630,16 +640,16 @@ function viewHome() {
       </div>
     </section>
 
-    <section class="card" aria-labelledby="h-recent">
+    <section class="card c-recent" aria-labelledby="h-recent">
       <div class="card-head"><h2 id="h-recent">Letzte Buchungen</h2><button class="link-pill" data-nav="buchungen">Alle ${ICON.chev}</button></div>
-      ${recentAny.length ? `<ul class="txlist">${recentAny.map(txItem).join('')}</ul>` : `<div class="empty">Noch keine Buchungen.</div>`}
+      ${recent.length ? `<ul class="txlist">${recent.map(t => txItem(t)).join('')}</ul>`
+        : `<div class="empty">Noch keine einzeln erfassten Buchungen.<br><small>Die Monatssummen aus Excel findest du unter «Buchungen».</small><br><button class="btn primary" data-action="add">${ICON.plus} Ausgabe erfassen</button></div>`}
     </section>
 
-    <section class="card span-2" aria-labelledby="h-days">
-      <div class="card-head"><h2 id="h-days">Tagesverlauf</h2><span class="sub">${m.daily ? `Ø pro Tag CHF ${money(Object.values(m.days).reduce((a, v) => a + v, 0) / (isCur ? day : dim))}` : monthLabel(mk)}</span></div>
-      ${m.daily ? `<div class="chart" data-chart="days" data-mk="${mk}" style="height:220px"></div>`
-        : `<div class="empty">${m.agg ? 'Für diesen Monat gibt es nur Monatssummen aus Excel – der Tagesverlauf erscheint, sobald du Ausgaben einzeln erfasst.' : 'Noch keine Einzelbuchungen in diesem Monat.'}</div>`}
-    </section>
+    ${showDays ? `<section class="card span-2 c-days" aria-labelledby="h-days">
+      <div class="card-head"><h2 id="h-days">Tagesverlauf</h2><span class="sub">${!m.daily ? monthLabel(mk) : m.agg ? `einzeln erfasst CHF ${money(Object.values(m.days).reduce((a, v) => a + v, 0))}` : `Ø pro Tag CHF ${money(Object.values(m.days).reduce((a, v) => a + v, 0) / (isCur ? day : dim))}`}</span></div>
+      ${m.daily ? `<div class="chart" data-chart="days" data-mk="${mk}" style="height:200px"></div>` : `<div class="empty">Sobald du einzelne Ausgaben erfasst, siehst du hier, wie sich der Monat Tag für Tag entwickelt.</div>`}
+    </section>` : ''}
   </div>`;
 }
 
@@ -654,13 +664,19 @@ function deltaBadge(v, note, plain = false) {
 }
 const sortTx = (a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '') || (b.ts || 0) - (a.ts || 0);
 
+const relDate = d => {
+  if (d === todayStr()) return 'Heute';
+  if (d === new Date(Date.now() - 864e5).toLocaleDateString('sv-SE')) return 'Gestern';
+  const dt = new Date(d + 'T00:00:00');
+  return `${WD[dt.getDay()]}, ${dt.getDate()}.${dt.getMonth() + 1}.${String(dt.getFullYear()).slice(2)}`;
+};
 function txItem(t, withDate = true) {
   const c = catOf(t.cat);
   const title = esc(t.desc || t.sub);
-  const sub = `${t.desc ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : withDate ? fmtDate(t.date) : ''}${t.time ? (withDate || t.agg ? ' · ' : '') + t.time : ''}`.replace(/ · $/, '');
+  const sub = `${t.desc ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : withDate ? relDate(t.date) : ''}${t.time ? (withDate || t.agg ? ' ' : '') + t.time : ''}`.replace(/ · $/, '');
   return `<li><button class="txitem" data-action="edit" data-id="${esc(t.id)}">
     <span class="txicon" style="--cc:${t.type === 'income' ? 'var(--up)' : catColor(t.cat)}" aria-hidden="true">${c.icon}</span>
-    <span class="txmain"><b>${title}${t.agg ? '<span class="tag">Monatssumme</span>' : ''}</b><small>${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
+    <span class="txmain"><b>${title}</b><small>${t.agg ? '<span class="tag">Monatssumme</span> ' : ''}${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
     <span class="txamt ${t.type === 'income' ? 'in' : ''}">${money(t.amount)}</span>
   </button></li>`;
 }
@@ -867,8 +883,10 @@ function lineChart(el, w, h, id) {
   const months = Array.from({ length: 12 }, (_, i) => addMonths(mk, i - 11));
   const vals = months.map(k => key === 'inc' ? M(k).inc : M(k).inc - M(k).exp);
   // Kurve rechts neben der grossen Zahl (wie Vorlage) – Breite der Zahl messen
-  const figW = el.parentElement.querySelector('.line-figure')?.offsetWidth || w * 0.4;
-  const x0 = Math.min(w * 0.6, Math.max(w * 0.38, figW + 24)), x1 = w + 2, top = 46, bot = h - 18;
+  const fig = el.parentElement.querySelector('.line-figure');
+  const compact = fig && getComputedStyle(fig).position === 'static';
+  const figW = fig?.offsetWidth || w * 0.4;
+  const x0 = compact ? 4 : Math.min(w * 0.6, Math.max(w * 0.38, figW + 24)), x1 = compact ? w - 4 : w + 2, top = compact ? 30 : 46, bot = h - (compact ? 22 : 18);
   let lo = Math.min(...vals, 0), hi = Math.max(...vals, 1);
   const pad = (hi - lo) * 0.08; hi += pad; if (lo < 0) lo -= pad;
   const X = i => x0 + (x1 - x0) * i / 11, Y = v => bot - (v - lo) / (hi - lo) * (bot - top);
@@ -880,14 +898,16 @@ function lineChart(el, w, h, id) {
   const zero = lo < 0 ? `<line x1="${x0}" x2="${x1}" y1="${Y(0)}" y2="${Y(0)}" stroke="${fade}" stroke-dasharray="2 4"/>` : '';
   const hits = months.map((_, i) => `<rect class="hit" data-i="${i}" data-x="${X(i)}" x="${X(i) - (x1 - x0) / 22}" y="0" width="${(x1 - x0) / 11}" height="${h}"/>`).join('');
   const flagX = Math.min(w - 40, X(sel));
+  const edge = onPurple ? 'rgba(255,255,255,.75)' : 'var(--ink-3)';
+  const ends = compact ? `<text x="${x0}" y="${h - 4}" style="fill:${edge};font-size:11.5px">${monthShort(months[0])}</text><text x="${x1}" y="${h - 4}" text-anchor="end" style="fill:${edge};font-size:11.5px">${monthShort(months[11])}</text>` : '';
   return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${key === 'inc' ? 'Einnahmen' : 'Sparbetrag'} der letzten 12 Monate">
     <line x1="${X(sel)}" x2="${X(sel)}" y1="${top - 6}" y2="${h}" stroke="${fade}" stroke-dasharray="3 4"/>
     ${zero}
     <path d="${smoothPath(pts)}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>
     <line class="cross" x1="0" x2="0" y1="${top - 6}" y2="${h}" style="stroke:${onPurple ? '#fff' : 'var(--ink-3)'}"/>
     <circle cx="${pts[sel][0]}" cy="${pts[sel][1]}" r="5" fill="${stroke}" stroke="${onPurple ? 'var(--accent)' : 'var(--card)'}" stroke-width="2"/>
-    ${hits}
-  </svg><span class="flag" style="left:${flagX}px;top:${Math.max(32, pts[sel][1] - 14)}px">${monthShort(months[sel])}</span>`;
+    ${ends}${hits}
+  </svg>${compact ? '' : `<span class="flag" style="left:${flagX}px;top:${Math.max(32, pts[sel][1] - 14)}px">${monthShort(months[sel])}</span>`}`;
 }
 
 function barSet(vals, labels, { w, h, id, color, tip, selIdx = -1, labelEvery = 1, onClick }) {
@@ -1187,6 +1207,7 @@ function bindEvents() {
       else if (act === 'edit') { const t = S.tx.find(x => x.id === a.dataset.id); if (t) openEntry(t); }
       else if (act === 'toggle') { const c = a.dataset.cat; S.open.has(c) ? S.open.delete(c) : S.open.add(c); if (!S.open.size) S.open.add('__none'); render(); }
       else if (act === 'month') { S.month = addMonths(S.month, +a.dataset.d); S.open = new Set(); render(); }
+      else if (act === 'today-month') { S.month = curMonth(); S.open = new Set(); render(); }
       else if (act === 'year') { S.year = +a.dataset.y; render(); }
       else if (act === 'trend') { S.trendCat = a.dataset.cat; render(); }
       else if (act === 'more') { S.list.limit += 150; render(); }
