@@ -62,13 +62,28 @@
         <button type="button" role="tab" data-type="expense">Ausgaben</button>
       </div>
       <div class="entry-body">
+        <p class="rule-link" id="ruleLink" hidden></p>
         <div class="ef">
-          <label class="ef-l" for="date">Datum</label>
+          <label class="ef-l" for="date" id="dateLabel">Datum</label>
           <div class="ef-box ef-date">
             <input type="date" id="date" required>
             <input type="time" id="time" aria-label="Uhrzeit (optional)">
             <button type="button" class="chip-btn small" id="btnToday">Heute</button>
           </div>
+        </div>
+        <div class="ef" id="repeatField">
+          <label class="ef-l" for="repeat">Wiederholung</label>
+          <div class="ef-repeat">
+            <select class="ef-box" id="repeat">
+              <option value="">Einmalig</option>
+              <option value="week">Wöchentlich</option>
+              <option value="month">Monatlich (Dauerauftrag)</option>
+              <option value="quarter">Vierteljährlich</option>
+              <option value="year">Jährlich</option>
+            </select>
+            <label class="ef-box ef-end" id="repeatEndWrap" hidden><span>bis</span><input type="date" id="repeatEnd" aria-label="Ende (optional)"></label>
+          </div>
+          <p class="ef-hint" id="repeatHint" hidden></p>
         </div>
         <div class="ef">
           <label class="ef-l" for="amt">Betrag</label>
@@ -99,6 +114,7 @@
         </div>
         <div class="sheet-actions">
           <button type="button" class="btn ghost danger" id="delBtn" hidden>Löschen</button>
+          <button type="button" class="btn ghost" id="pauseBtn" hidden>Pausieren</button>
           <span class="spacer"></span>
           <button type="submit" class="btn primary">Speichern</button>
         </div>

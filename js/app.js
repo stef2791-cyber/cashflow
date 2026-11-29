@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.6.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -125,6 +125,16 @@ const normTx = t => {
   if (t.desc) o.desc = String(t.desc).slice(0, 60);
   if (/^\d{2}:\d{2}$/.test(t.time || '')) o.time = t.time;
   if (t.src) o.src = t.src; if (t.ts) o.ts = t.ts; if (t.geaendert) o.geaendert = t.geaendert;
+  if (t.rule) o.rule = t.rule;
+  return o;
+};
+// Dauerauftrag: every = week | month | quarter | year, start = erste Fälligkeit, end = optional, from = ab hier buchen (nach Pause)
+const EVERY = { week: 'Wöchentlich', month: 'Monatlich', quarter: 'Vierteljährlich', year: 'Jährlich' };
+const validRule = r => r && typeof r.id === 'string' && EVERY[r.every] && /^\d{4}-\d{2}-\d{2}$/.test(r.start) && (r.type === 'expense' || r.type === 'income') && typeof r.cat === 'string' && typeof r.sub === 'string' && typeof r.amount === 'number' && isFinite(r.amount);
+const normRule = r => {
+  const o = { id: r.id, type: r.type, cat: r.cat, sub: r.sub, amount: r2(r.amount), desc: String(r.desc || '').slice(0, 60), note: String(r.note || '').slice(0, 500), every: r.every, start: r.start, end: /^\d{4}-\d{2}-\d{2}$/.test(r.end || '') ? r.end : '', active: r.active !== false };
+  if (/^\d{4}-\d{2}-\d{2}$/.test(r.from || '')) o.from = r.from;
+  if (r.geaendert) o.geaendert = r.geaendert;
   return o;
 };
 function check(d) {
@@ -135,6 +145,7 @@ function check(d) {
     settings: { name: '', budgets: null, customSubs: {}, ...(d.settings || {}) },
     stand: { ...(d.stand || {}) },
     geloescht: Array.isArray(d.geloescht) ? d.geloescht : [],
+    recurring: Array.isArray(d.recurring) ? d.recurring.filter(validRule).map(normRule) : [],
     transactions: d.transactions.filter(validTx).map(normTx),
   };
 }
@@ -148,6 +159,10 @@ function mergeData(a, b) {
   const out = { ...b, stand: { ...(b.stand || {}) } };
   out.transactions = [...m.values()].filter(e => !del.has(e.id));
   out.geloescht = [...del];
+  const rm = new Map();
+  for (const e of b.recurring || []) rm.set(e.id, e);
+  for (const e of a.recurring || []) { const o = rm.get(e.id); if (!o || (e.geaendert || '') > (o.geaendert || '')) rm.set(e.id, e); }
+  out.recurring = [...rm.values()].filter(e => !del.has(e.id));
   if ((a.stand?.settings || '') > (b.stand?.settings || '')) { out.settings = a.settings; out.stand.settings = a.stand.settings; }
   return out;
 }
@@ -171,6 +186,76 @@ function removeTx(ids) {
   S.tx = data.transactions;
   render(); save();
 }
+/* ---------- Daueraufträge ---------- */
+const pad2 = n => String(n).padStart(2, '0');
+// k-te Fälligkeit ab Start (Monatsende wird berücksichtigt, z. B. 31. → 30. bzw. 28./29.)
+function nthDate(r, k) {
+  const [y, m, d] = r.start.split('-').map(Number);
+  if (r.every === 'week') return new Date(y, m - 1, d + 7 * k).toLocaleDateString('sv-SE');
+  const mm = m - 1 + { month: 1, quarter: 3, year: 12 }[r.every] * k;
+  const yy = y + Math.floor(mm / 12), mo = ((mm % 12) + 12) % 12;
+  return `${yy}-${pad2(mo + 1)}-${pad2(Math.min(d, new Date(yy, mo + 1, 0).getDate()))}`;
+}
+// Ein Auftrag bucht höchstens einmal pro Zeitraum – so entstehen auf zwei Geräten dieselben IDs
+function periodKey(r, date) {
+  if (r.every === 'week') { const dt = new Date(date + 'T00:00:00'); dt.setDate(dt.getDate() - ((dt.getDay() + 6) % 7)); return 'W' + dt.toLocaleDateString('sv-SE'); }
+  if (r.every === 'year') return date.slice(0, 4);
+  if (r.every === 'quarter') return date.slice(0, 4) + '-Q' + (Math.floor((+date.slice(5, 7) - 1) / 3) + 1);
+  return date.slice(0, 7);
+}
+const recId = (r, date) => `rec-${r.id}-${periodKey(r, date)}`;
+function occurrences(r, until) {
+  const out = [], end = r.end && r.end < until ? r.end : until, from = r.from || r.start;
+  for (let k = 0; k < 3000; k++) { const d = nthDate(r, k); if (d > end) break; if (d >= from) out.push(d); }
+  return out;
+}
+function ruleNext(r) {
+  if (!r.active) return null;
+  const t = todayStr();
+  for (let k = 0; k < 3000; k++) { const d = nthDate(r, k); if (r.end && d > r.end) return null; if (d > t && d >= (r.from || r.start)) return d; }
+  return null;
+}
+const ruleEnded = r => !!r.end && r.end < todayStr() && !ruleNext(r);
+const perMonth = r => r.amount * { week: 52 / 12, month: 1, quarter: 1 / 3, year: 1 / 12 }[r.every];
+function ruleLabel(r) {
+  const dt = new Date(r.start + 'T00:00:00'), d = dt.getDate();
+  const WDL = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  return r.every === 'week' ? `wöchentlich am ${WDL[dt.getDay()]}` : r.every === 'month' ? `monatlich am ${d}.`
+    : r.every === 'quarter' ? `vierteljährlich am ${d}.` : `jährlich am ${d}. ${MN[dt.getMonth()]}`;
+}
+// Fällige Buchungen aller aktiven Aufträge erzeugen (bis und mit heute). Rückgabe: Anzahl neuer Buchungen
+function applyRecurring() {
+  if (!data) return 0;
+  const del = new Set(data.geloescht), have = new Set(data.transactions.map(t => t.id)), today = todayStr();
+  let n = 0;
+  for (const r of data.recurring) {
+    if (!r.active) continue;
+    for (const d of occurrences(r, today)) {
+      const id = recId(r, d);
+      if (have.has(id) || del.has(id)) continue;
+      data.transactions.push(normTx({ id, date: d, type: r.type, cat: r.cat, sub: r.sub, amount: r.amount, desc: r.desc, note: r.note, agg: false, src: 'rec', rule: r.id, ts: new Date(d + 'T00:00:00').getTime(), geaendert: stamp() }));
+      have.add(id); n++;
+    }
+  }
+  if (n) S.tx = data.transactions;
+  return n;
+}
+function runRecurring(announce = true) {
+  const n = applyRecurring();
+  if (n) { render(); save(); if (announce) toast(`${n} Dauerauftrag-Buchung${n > 1 ? 'en' : ''} automatisch erfasst`); }
+  return n;
+}
+function upsertRule(r) {
+  r.geaendert = stamp();
+  const i = data.recurring.findIndex(x => x.id === r.id);
+  if (i >= 0) data.recurring[i] = r; else data.recurring.push(r);
+}
+function removeRule(id) {
+  data.geloescht = [...new Set([...data.geloescht, id])];
+  data.recurring = data.recurring.filter(r => r.id !== id);
+  render(); save();
+}
+
 function touchSettings() { data.stand.settings = stamp(); render(); save(); }
 
 function save() {
@@ -258,6 +343,7 @@ async function importFile(file) {
     if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
     scheduleCloud();
     toast(`${d.transactions.length} Buchungen aus «${file.name}» übernommen`);
+    runRecurring(false);
   } catch (e) { banner('Datei konnte nicht gelesen werden: ' + e.message); }
 }
 async function shareFile() {
@@ -322,6 +408,7 @@ async function cloudSync() {
   } catch (e) { cloudState.error = (!navigator.onLine || e instanceof TypeError) ? 'offline' : e.message; }
   cloudState.busy = false; cloudUi();
   if (cloudState.again) { cloudState.again = false; cloudSync(); }
+  else runRecurring(false);
 }
 function cloudUi() {
   if (!cloudOn()) return;
@@ -505,12 +592,13 @@ function render() {
   buildIndex();
   for (const k in tipFns) delete tipFns[k];
   chartSeq = 0;
-  $$('.nav .pill').forEach(b => { if (b.dataset.nav === S.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const navView = S.view === 'dauer' ? 'buchungen' : S.view;
+  $$('.nav .pill').forEach(b => { if (b.dataset.nav === navView) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const initials = (S.settings.name || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
   $('#avatarInitials').textContent = initials;
   const v = $('#view');
   if (!data) { v.innerHTML = viewEmpty(); return; }
-  v.innerHTML = S.view === 'analyse' ? viewAnalyse() : S.view === 'buchungen' ? viewList() : viewHome();
+  v.innerHTML = S.view === 'analyse' ? viewAnalyse() : S.view === 'buchungen' ? viewList() : S.view === 'dauer' ? viewRules() : viewHome();
   drawCharts();
 }
 
@@ -702,7 +790,7 @@ function txItem(t, withDate = true) {
   const sub = `${t.desc ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : withDate ? relDate(t.date) : ''}${t.time ? (withDate || t.agg ? ' ' : '') + t.time : ''}`.replace(/ · $/, '');
   return `<li><button class="txitem" data-action="edit" data-id="${esc(t.id)}">
     <span class="txicon" style="--cc:${t.type === 'income' ? 'var(--up)' : catColor(t.cat)}" aria-hidden="true">${iconFor(t.cat, t.sub)}</span>
-    <span class="txmain"><b>${title}</b><small>${t.agg ? '<span class="tag">Monatssumme</span> ' : ''}${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
+    <span class="txmain"><b>${title}</b><small>${t.agg ? '<span class="tag">Monatssumme</span> ' : ''}${t.rule ? '<span class="tag">🔁 Dauerauftrag</span> ' : ''}${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
     <span class="txamt ${t.type === 'income' ? 'in' : ''}">${money(t.amount)}</span>
   </button></li>`;
 }
@@ -834,6 +922,7 @@ function viewList() {
   if (lastKey) html += '</ul>';
   return `
   <section class="page-head"><h1>Buchungen</h1><button class="btn primary big" data-action="add">${ICON.plus} Neue Ausgabe</button></section>
+  ${listTabs('buchungen')}
   <div class="toolbar">
     ${monthSelect('listMonth', f.month, true)}
     <label class="tb tb-select">${ICON.filter}<select id="listCat" aria-label="Rubrik filtern"><option value="">Alle Rubriken</option>
@@ -848,6 +937,45 @@ function viewList() {
     <div class="card-head"><h2>${list.length} ${list.length === 1 ? 'Buchung' : 'Buchungen'}</h2><span class="sub">Ausgaben CHF ${money(sumE)}${sumI ? ` · Einnahmen CHF ${money(sumI)}` : ''}</span></div>
     ${html || `<div class="empty">Keine Buchungen gefunden.</div>`}
     ${list.length > f.limit ? `<div class="empty"><button class="btn" data-action="more">Weitere ${Math.min(150, list.length - f.limit)} anzeigen</button></div>` : ''}
+  </section>`;
+}
+
+function listTabs(active) {
+  const n = data.recurring.filter(r => r.active && !ruleEnded(r)).length;
+  return `<div class="seg-pills view-tabs" role="tablist" aria-label="Ansicht">
+    <button class="pill ${active === 'buchungen' ? 'active' : ''}" role="tab" aria-selected="${active === 'buchungen'}" data-nav="buchungen">Buchungen</button>
+    <button class="pill ${active === 'dauer' ? 'active' : ''}" role="tab" aria-selected="${active === 'dauer'}" data-nav="dauer">🔁 Daueraufträge${n ? ` <span class="count">${n}</span>` : ''}</button>
+  </div>`;
+}
+function ruleItem(r) {
+  const next = ruleNext(r), ended = ruleEnded(r);
+  const booked = S.tx.filter(t => t.rule === r.id).length;
+  const state = !r.active ? '<span class="tag">pausiert</span>' : ended ? '<span class="tag">beendet</span>' : next ? `nächste ${relDate(next)}` : '';
+  return `<li><button class="txitem ${!r.active || ended ? 'muted-item' : ''}" data-action="edit-rule" data-id="${esc(r.id)}">
+    <span class="txicon" style="--cc:${r.type === 'income' ? 'var(--up)' : catColor(r.cat)}" aria-hidden="true">${iconFor(r.cat, r.sub)}</span>
+    <span class="txmain"><b>${esc(r.desc || r.sub)}</b><small>${(l => l[0].toUpperCase() + l.slice(1))(ruleLabel(r))}${r.end ? ' bis ' + relDate(r.end) : ''}</small><small>${state}${booked ? ` · ${booked}× gebucht` : ''}</small></span>
+    <span class="txamt ${r.type === 'income' ? 'in' : ''}">${money(r.amount)}</span>
+  </button></li>`;
+}
+const nAuftr = n => `${n} Auftr${n === 1 ? 'ag' : 'ägen'}`;
+function viewRules() {
+  const rs = [...data.recurring].sort((a, b) => (+b.active - +a.active) || (ruleNext(a) || '9').localeCompare(ruleNext(b) || '9'));
+  const live = rs.filter(r => r.active && !ruleEnded(r));
+  const fixExp = live.filter(r => r.type === 'expense').reduce((s, r) => s + perMonth(r), 0);
+  const fixInc = live.filter(r => r.type === 'income').reduce((s, r) => s + perMonth(r), 0);
+  const group = (title, list) => list.length ? `<div class="day-head"><span>${title}</span><span>${list.length}</span></div><ul class="txlist">${list.map(ruleItem).join('')}</ul>` : '';
+  return `
+  <section class="page-head"><h1>Daueraufträge</h1><button class="btn primary big" data-action="add-rule">${ICON.plus} Neuer Dauerauftrag</button></section>
+  ${listTabs('dauer')}
+  <div class="kpis rule-kpis">
+    <div class="kpi dark"><span>Fixe Ausgaben / Monat</span><b>CHF ${money0(fixExp)}</b><small>aus ${nAuftr(live.filter(r => r.type === 'expense').length)}</small></div>
+    <div class="kpi"><span>Fixe Einnahmen / Monat</span><b>CHF ${money0(fixInc)}</b><small>aus ${nAuftr(live.filter(r => r.type === 'income').length)}</small></div>
+    <div class="kpi"><span>Nächste Buchung</span><b>${live.length ? relDate(live.map(ruleNext).filter(Boolean).sort()[0] || todayStr()) : '–'}</b><small>wird automatisch erfasst</small></div>
+  </div>
+  <section class="card">
+    <div class="card-head"><h2>Aufträge</h2><span class="sub">bucht am Fälligkeitstag automatisch</span></div>
+    ${rs.length ? group('Ausgaben', rs.filter(r => r.type === 'expense')) + group('Einnahmen', rs.filter(r => r.type === 'income'))
+      : `<div class="empty">Noch keine Daueraufträge.<br><small>Zum Beispiel Handy-Abo, Miete, Abos oder Lohn – einmal erfassen, danach bucht Cashflow jeden Termin automatisch.</small><br><button class="btn primary" data-action="add-rule">${ICON.plus} Dauerauftrag erfassen</button></div>`}
   </section>`;
 }
 
@@ -1057,25 +1185,28 @@ function onChartPointer(e) {
 }
 
 /* ================= Erfassen / Bearbeiten ================= */
-const ED = { id: null, type: 'expense', cat: null, sub: null, picker: false };
+const ED = { id: null, type: 'expense', cat: null, sub: null, picker: false, rule: null };
 const nowTime = () => new Date().toTimeString().slice(0, 5);
 
-function openEntry(t = null, type = 'expense') {
+function openEntry(t = null, type = 'expense', opts = {}) {
   if (!data) return;
   const dlg = $('#entryDlg');
+  ED.rule = opts.rule || null;
+  $('#repeat').value = ED.rule ? ED.rule.every : (opts.repeat || '');
+  $('#repeatEnd').value = ED.rule?.end || '';
   ED.id = t?.id || null;
   ED.type = t?.type || type;
   ED.cat = t?.cat || (ED.type === 'income' ? INCOME.id : null);
   ED.sub = t?.sub || null;
   ED.orig = t || null;
   ED.picker = false;
-  const date = t?.date || (S.month === curMonth() ? todayStr() : `${S.month}-01`);
+  const date = ED.rule?.start || t?.date || (S.month === curMonth() ? todayStr() : `${S.month}-01`);
   $('#date').value = date;
   $('#time').value = t ? (t.time || '') : (date === todayStr() ? nowTime() : '');
   $('#amt').value = t ? String(t.amount.toFixed(2)) : '';
   $('#desc').value = t?.desc || '';
   $('#note').value = t?.note || '';
-  $('#delBtn').hidden = !t;
+  $('#delBtn').hidden = !t && !ED.rule;
   $('#amtErr').hidden = true; $('#subErr').hidden = true;
   // Vorschläge für die Beschreibung: zuletzt verwendete Texte
   $('#descList').innerHTML = [...new Set(S.tx.filter(x => x.desc).sort(sortTx).map(x => x.desc))].slice(0, 40).map(d => `<option value="${esc(d)}">`).join('');
@@ -1087,7 +1218,21 @@ function openEntry(t = null, type = 'expense') {
 }
 function renderEntry() {
   const inc = ED.type === 'income';
-  $('#entryTitle').textContent = ED.id ? 'Buchung bearbeiten' : inc ? 'Einnahmen' : 'Ausgaben';
+  const rep = $('#repeat').value;
+  $('#entryTitle').textContent = ED.rule ? 'Auftrag bearbeiten' : ED.id ? 'Buchung bearbeiten' : rep ? 'Neuer Dauerauftrag' : inc ? 'Einnahmen' : 'Ausgaben';
+  // Wiederholung: bei neuen Buchungen und Aufträgen, nicht beim Bearbeiten einer einzelnen Buchung
+  $('#repeatField').hidden = !!ED.orig;
+  $('#repeat option[value=""]').hidden = !!ED.rule;
+  $('#repeatEndWrap').hidden = !rep;
+  $('#time').hidden = !!rep;
+  $('#dateLabel').textContent = rep ? 'Erste Fälligkeit' : 'Datum';
+  $('#pauseBtn').hidden = !ED.rule;
+  if (ED.rule) $('#pauseBtn').textContent = ED.rule.active ? 'Pausieren' : 'Fortsetzen';
+  $('#delBtn').textContent = ED.rule ? 'Auftrag löschen' : 'Löschen';
+  const parent = ED.orig?.rule && data.recurring.find(r => r.id === ED.orig.rule);
+  $('#ruleLink').hidden = !parent;
+  if (parent) $('#ruleLink').innerHTML = `🔁 Gehört zum Dauerauftrag «${esc(parent.desc || parent.sub)}» (${ruleLabel(parent)}). Änderungen hier gelten nur für diese eine Buchung. <button type="button" class="linkbtn" data-open-rule="${esc(parent.id)}">Auftrag bearbeiten</button>`;
+  updateRepeatHint();
   $$('#entryDlg .type-tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.type === ED.type));
   // Kategorie-Feld (wie ein Auswahlfeld)
   const v = $('#catValue');
@@ -1115,6 +1260,21 @@ function renderEntry() {
     ? subs.map(s => `<button type="button" class="chip-btn" data-sub="${esc(s)}" aria-pressed="${ED.sub === s}"><span aria-hidden="true">${iconFor(ED.cat, s)}</span>${esc(s)}</button>`).join('') + `<button type="button" class="chip-btn" data-newsub>${ICON.plus.replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:2"')} Eigene</button>`
     : '<span class="faint" style="font-size:14px;margin-left:4px">Zuerst eine Rubrik wählen.</span>';
 }
+function openRule(r) {
+  openEntry(null, r.type, { rule: r });
+  ED.cat = r.cat; ED.sub = r.sub;
+  $('#amt').value = r.amount.toFixed(2); $('#desc').value = r.desc || ''; $('#note').value = r.note || '';
+  $('#entryDlg [data-close]').focus();
+  renderEntry();
+}
+function updateRepeatHint() {
+  const every = $('#repeat').value, h = $('#repeatHint');
+  if (!every) { h.textContent = ''; h.hidden = true; return; }
+  const r = { every, start: $('#date').value || todayStr(), end: $('#repeatEnd').value || '', from: ED.rule?.from };
+  const due = ED.rule ? occurrences({ ...ED.rule, ...r }, todayStr()).filter(d => !S.tx.some(t => t.id === recId(ED.rule, d)) && !data.geloescht.includes(recId(ED.rule, d))).length : occurrences(r, todayStr()).length;
+  h.hidden = false;
+  h.textContent = `Wird ${ruleLabel(r)} automatisch gebucht${r.end ? ' bis ' + relDate(r.end) : ''}.` + (due ? ` ${due} fällige Buchung${due > 1 ? 'en werden' : ' wird'} beim Speichern sofort erfasst.` : '');
+}
 function parseAmount(s) {
   const clean = String(s).replace(/[’'\s]/g, '').replace(/,/g, '.');
   if (!clean) return NaN;
@@ -1131,6 +1291,19 @@ function saveEntry(e) {
   if (!okAmt) { $('#amt').focus(); return; }
   if (!okSub) { ED.picker = true; renderEntry(); $('#subErr').hidden = false; $('#catToggle').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   const date = $('#date').value || todayStr();
+  const every = $('#repeat').value;
+  if (every && !ED.orig) {   // Dauerauftrag anlegen oder ändern
+    const end = $('#repeatEnd').value;
+    if (end && end < date) { $('#repeatHint').hidden = false; $('#repeatHint').textContent = 'Das Ende liegt vor der ersten Fälligkeit.'; return; }
+    const r = normRule({ ...(ED.rule || {}), id: ED.rule?.id || uid(), type: ED.type, cat: ED.cat, sub: ED.sub, amount, desc: $('#desc').value.trim(), note: $('#note').value.trim(), every, start: date, end, active: ED.rule ? ED.rule.active : true });
+    upsertRule(r);
+    $('#entryDlg').close();
+    const n = applyRecurring();
+    render(); save();
+    const next = ruleNext(r);
+    toast(`Dauerauftrag ${ED.rule ? 'gespeichert' : 'angelegt'}${n ? ` · ${n} Buchung${n > 1 ? 'en' : ''} erfasst` : next ? ` · nächste ${relDate(next)}` : ''}`);
+    return;
+  }
   const o = ED.orig || {};
   const base = { ...o };
   ['desc', 'time'].forEach(k => { base[k] = undefined; });
@@ -1141,6 +1314,10 @@ function saveEntry(e) {
   toast(`${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.desc || t.sub}`, ED.orig ? null : () => removeTx([t.id]));
 }
 function deleteEntry() {
+  if (ED.rule) {
+    if (!confirm(`Dauerauftrag «${ED.rule.desc || ED.rule.sub}» löschen?\n\nEs wird nichts mehr automatisch gebucht. Bereits erfasste Buchungen bleiben erhalten.`)) return;
+    $('#entryDlg').close(); removeRule(ED.rule.id); toast('Dauerauftrag gelöscht'); return;
+  }
   const t = ED.orig; if (!t) return;
   $('#entryDlg').close();
   removeTx([t.id]);
@@ -1228,7 +1405,9 @@ function bindEvents() {
     const a = e.target.closest('[data-action]');
     if (a) {
       const act = a.dataset.action;
-      if (act === 'add') openEntry();
+      if (act === 'add') S.view === 'dauer' ? openEntry(null, 'expense', { repeat: 'month' }) : openEntry();
+      else if (act === 'add-rule') openEntry(null, 'expense', { repeat: 'month' });
+      else if (act === 'edit-rule') { const r = data.recurring.find(x => x.id === a.dataset.id); if (r) openRule(r); }
       else if (act === 'settings') openSettings();
       else if (act === 'edit') { const t = S.tx.find(x => x.id === a.dataset.id); if (t) openEntry(t); }
       else if (act === 'toggle') { const c = a.dataset.cat; S.open.has(c) ? S.open.delete(c) : S.open.add(c); if (!S.open.size) S.open.add('__none'); render(); }
@@ -1288,6 +1467,14 @@ function bindEvents() {
   // Erfassen-Dialog
   $('#entryForm').addEventListener('submit', saveEntry);
   $('#delBtn').addEventListener('click', deleteEntry);
+  $('#pauseBtn').addEventListener('click', () => {
+    const r = ED.rule; if (!r) return;
+    const resume = !r.active;
+    upsertRule({ ...r, active: resume, ...(resume ? { from: todayStr() } : {}) });   // nach einer Pause nicht rückwirkend buchen
+    $('#entryDlg').close(); const n = applyRecurring(); render(); save();
+    toast(resume ? `Dauerauftrag fortgesetzt${n ? ` · ${n} Buchung erfasst` : ''}` : 'Dauerauftrag pausiert');
+  });
+  ['repeat', 'date', 'repeatEnd'].forEach(id => $('#' + id).addEventListener('change', () => { renderEntry(); }));
   $('#entryDlg').addEventListener('click', e => {
     const tb = e.target.closest('[data-type]');
     if (tb) {
@@ -1295,6 +1482,8 @@ function bindEvents() {
       renderEntry(); return;
     }
     if (e.target.closest('#catToggle')) { ED.picker = !ED.picker; renderEntry(); return; }
+    const or = e.target.closest('[data-open-rule]');
+    if (or) { const r = data.recurring.find(x => x.id === or.dataset.openRule); if (r) { $('#entryDlg').close(); openRule(r); } return; }
     if (e.target.closest('#btnToday')) { $('#date').value = todayStr(); $('#time').value = nowTime(); return; }
     const q = e.target.closest('[data-quick]');
     if (q) { [ED.cat, ED.sub] = q.dataset.quick.split('|'); ED.picker = false; renderEntry(); $('#subErr').hidden = true; return; }
@@ -1329,11 +1518,16 @@ function bindEvents() {
   });
 
   // Abgleich: jede Minute, wenn wieder online und wenn die App wieder sichtbar wird
-  setInterval(() => { if (document.visibilityState === 'visible' && data) cloudSync(); }, 60000);
+  let lastDay = todayStr();
+  setInterval(() => {
+    if (document.visibilityState !== 'visible' || !data) return;
+    if (todayStr() !== lastDay) { lastDay = todayStr(); runRecurring(); render(); }   // neuer Tag: fällige Aufträge buchen
+    cloudSync();
+  }, 60000);
   addEventListener('online', () => { if (data) cloudSync(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || !data) return;
-    if (MODE === 'dir' && dir) syncDir().then(() => cloudSync()); else { showLocalState(); cloudSync(); }
+    if (MODE === 'dir' && dir) syncDir().then(() => { runRecurring(); cloudSync(); }); else { showLocalState(); runRecurring(); cloudSync(); }
   });
 }
 
@@ -1382,6 +1576,7 @@ async function boot() {
   bindEvents();
   try { await boot(); }
   catch (err) { $('#view').innerHTML = `<div class="card" style="margin-top:30px"><h2>Start fehlgeschlagen</h2><p class="muted">${esc(err.message || err)}</p><p class="muted">Im privaten Modus kann der Browser den Gerätespeicher blockieren.</p></div>`; }
+  if (data) runRecurring();
   if (data && location.hash === '#neu') { history.replaceState(null, '', location.pathname); openEntry(); }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
