@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Cashflow</title>
+  <meta name="description" content="Tägliche Ausgaben erfassen und analysieren – offline, alle Daten bleiben auf dem Gerät.">
+  <meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0e0e11" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Cashflow">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <button class="logo" data-nav="home" aria-label="Zur Übersicht">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="14.5" cy="20" r="8.5"/><circle cx="25.5" cy="20" r="8.5"/></svg>
+      </button>
+      <nav class="nav" aria-label="Hauptnavigation">
+        <button class="pill" data-nav="home">Übersicht</button>
+        <button class="pill" data-nav="analyse">Analyse</button>
+        <button class="pill" data-nav="buchungen">Buchungen</button>
+      </nav>
+      <div class="top-actions">
+        <button class="icon-btn" id="btnLoad" hidden title="Neueste Datei laden" aria-label="Datei laden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+        <button class="icon-btn" id="btnSync" hidden title="Änderungen sichern" aria-label="Sichern"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg></button>
+        <button class="icon-btn" id="btnExport" hidden title="Backup herunterladen" aria-label="Backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4zM4 7l2-3h12l2 3M10 11h4"/></svg></button>
+        <button class="icon-btn" data-action="settings" aria-label="Einstellungen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+        <button class="chipuser" data-action="settings" aria-label="Datenstatus und Einstellungen">
+          <span class="avatar" aria-hidden="true"><span id="avatarInitials">?</span></span>
+          <span class="chiptext"><b><span id="chipTitle">Cashflow</span> <i id="chipTag" class="tag"></i></b><span id="status"></span></span>
+        </button>
+      </div>
+    </header>
+    <div id="banner" class="banner" role="status" hidden></div>
+
+    <main id="view" tabindex="-1"></main>
+  </div>
+
+  <button class="fab" hidden data-action="add" aria-label="Neue Ausgabe erfassen">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <!-- Erfassen / Bearbeiten -->
+  <dialog id="entryDlg" class="sheet" aria-labelledby="entryTitle">
+    <form id="entryForm" method="dialog" novalidate>
+      <div class="sheet-head">
+        <h2 id="entryTitle">Neue Ausgabe</h2>
+        <button type="button" class="icon-btn small" data-close aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+      <div class="seg" role="tablist" aria-label="Art">
+        <button type="button" role="tab" data-type="expense">Ausgabe</button>
+        <button type="button" role="tab" data-type="income">Einnahme</button>
+      </div>
+      <label class="amount-field">
+        <span class="cur">CHF</span>
+        <input id="amt" name="amount" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-label="Betrag in CHF (Summen wie 12.50+3 möglich)">
+      </label>
+      <p class="field-error" id="amtErr" hidden>Bitte einen Betrag eingeben.</p>
+      <div class="block" id="quickBlock">
+        <div class="block-label">Häufig</div>
+        <div class="chips" id="quickChips"></div>
+      </div>
+      <div class="block" id="catBlock">
+        <div class="block-label">Rubrik</div>
+        <div class="catgrid" id="catGrid"></div>
+      </div>
+      <div class="block">
+        <div class="block-label" id="subLabel">Unterkategorie</div>
+        <div class="chips" id="subChips"></div>
+        <p class="field-error" id="subErr" hidden>Bitte eine Kategorie wählen.</p>
+      </div>
+      <div class="row2">
+        <label class="field"><span>Datum</span><input type="date" id="date" required></label>
+        <label class="field"><span>Notiz</span><input id="note" maxlength="120" placeholder="optional" autocomplete="off"></label>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" class="btn ghost danger" id="delBtn" hidden>Löschen</button>
+        <span class="spacer"></span>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Einstellungen -->
+  <dialog id="settingsDlg" class="sheet wide" aria-labelledby="setTitle">
+    <div class="sheet-head">
+      <h2 id="setTitle">Einstellungen</h2>
+      <button type="button" class="icon-btn small" data-close aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div id="settingsBody"></div>
+  </dialog>
+
+  <!-- Automatischer Abgleich (wie Familienfinanzen) -->
+  <dialog id="cloudDlg" class="sheet" aria-labelledby="cloudTitle">
+    <form id="cloudForm" method="dialog">
+      <div class="sheet-head"><h2 id="cloudTitle">Automatischer Abgleich</h2>
+        <button type="button" class="icon-btn small" data-close aria-label="Schliessen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <p class="muted" style="margin:0 0 14px;font-size:14px">Handy und PC gleichen sich über dein privates GitHub-Repository ab – beim Öffnen, nach jeder Buchung und jede Minute. Ohne Internet wird später nachgeholt.</p>
+      <label class="field"><span>Repository</span><input id="cRepo" autocomplete="off" spellcheck="false"></label>
+      <label class="field" style="margin-top:10px"><span>Zugangsschlüssel</span><input id="cToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+      <details class="howto"><summary>So erstellst du den Zugangsschlüssel (einmalig, ca. 2 Min.)</summary>
+        <ol>
+          <li>Auf <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com → Fine-grained token erstellen</a> anmelden.</li>
+          <li>Name z. B. «Cashflow», Ablauf z. B. 1 Jahr.</li>
+          <li>Repository access: <b>Only select repositories</b> → <b>cashflow-daten</b>.</li>
+          <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
+          <li>«Generate token», Schlüssel kopieren und hier einfügen. Derselbe Schlüssel kann auf Handy und PC verwendet werden.</li>
+        </ol>
+        <p>Tipp: Du kannst auch deinen bestehenden Schlüssel der Familienfinanzen bearbeiten und dort zusätzlich <b>cashflow-daten</b> freigeben.</p>
+      </details>
+      <p id="cMsg" class="muted" style="min-height:18px;margin:10px 0 0;font-size:14px"></p>
+      <div class="sheet-actions"><button type="button" class="btn ghost danger" id="cOff" hidden>Trennen</button><span class="spacer"></span><button type="button" class="btn ghost" id="cCancel">Abbrechen</button><button class="btn primary" id="cOk">Verbinden</button></div>
+    </form>
+  </dialog>
+
+  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="js/app.js" defer></script>
+</body>
+</html>

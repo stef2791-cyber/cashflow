@@ -1,0 +1,1309 @@
+/* Cashflow – Ausgaben erfassen & analysieren. Kein Framework, keine Abhängigkeiten.
+   Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
+'use strict';
+
+const APP_VERSION = '1.1.0';
+
+/* ================= Stammdaten ================= */
+// Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
+const CATS = [
+  { id: 'Essen', icon: '🛒', subs: ['Essen vom Supermarkt', 'Essen im Restaurant', 'Essen Takeaway'] },
+  { id: 'Ausgehen', icon: '🍻', subs: ['Alkohol', 'Tickets', 'Übernachtungen', 'Recovery-LBB'] },
+  { id: 'Transport', icon: '🚲', subs: ['öV', 'Fahrrad', 'Auto Benzin'] },
+  { id: 'Kleidung', icon: '👕', subs: ['Arbeitskleider', 'Freizeitkleider', 'Sportkleider', 'Körperpflege'] },
+  { id: 'Investieren', icon: '📈', subs: ['Hobby', 'Bildung', 'Aktien', 'Kryptowährungen'] },
+  { id: 'Gesundheit', icon: '💪', subs: ['Präventiver Sport', 'Präventive Ernährung', 'Heilkosten'] },
+  { id: 'Online Dienste', icon: '📱', subs: ['Handy-Abos', 'Apps/Software', 'Hardware', 'Cloud-Abo', 'Streamingdienste'] },
+  { id: 'Spenden', icon: '🎁', subs: ['Geschenke an Bekannte', 'Spenden für Institutionen'] },
+  { id: 'Sonstiges', icon: '🧾', subs: ['Diverses'] },
+];
+const INCOME = { id: 'Einnahmen', icon: '💰', subs: ['Gehalt', 'Verkaufte Artikel', 'Mandate', 'Dividenden', 'Aktiengewinne', 'Kryptogewinne', 'Payback Versicherungen', 'Bonus', 'Auszeichnungen', 'Gutscheine'] };
+const DEFAULT_QUICK = ['Essen|Essen vom Supermarkt', 'Essen|Essen im Restaurant', 'Ausgehen|Alkohol', 'Essen|Essen Takeaway', 'Transport|öV', 'Kleidung|Körperpflege'];
+const MN = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const MS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+const catIndex = id => CATS.findIndex(c => c.id === id);
+const catColor = id => { const i = catIndex(id); return i < 0 || i >= 8 ? 'var(--c0)' : `var(--c${i + 1})`; };
+const catOf = id => CATS.find(c => c.id === id) || (id === INCOME.id ? INCOME : { id, icon: '🧾', subs: [] });
+
+/* ================= Hilfsfunktionen ================= */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const r2 = v => Math.round(v * 100) / 100;
+const nf2 = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat('de-CH', { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat('de-CH', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const money = v => nf2.format(r2(v));
+const money0 = v => nf0.format(Math.round(v));
+const short = v => Math.abs(v) >= 1000 ? nf1.format(v / 1000).replace(/\.0$/, '') + 'k' : nf0.format(Math.round(v));
+const pct = v => (isFinite(v) ? nf1.format(v * 100) : '–') + ' %';
+const todayStr = () => new Date().toLocaleDateString('sv-SE');
+const curMonth = () => todayStr().slice(0, 7);
+const mkY = mk => +mk.slice(0, 4);
+const mkM = mk => +mk.slice(5, 7);
+const addMonths = (mk, n) => { const d = new Date(mkY(mk), mkM(mk) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const monthLabel = mk => `${MN[mkM(mk) - 1]} ${mkY(mk)}`;
+const monthShort = mk => `${MS[mkM(mk) - 1]} ${String(mkY(mk)).slice(2)}`;
+const daysIn = mk => new Date(mkY(mk), mkM(mk), 0).getDate();
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const fmtDate = d => { const dt = new Date(d + 'T00:00:00'); return `${WD[dt.getDay()]}, ${dt.getDate()}. ${MN[dt.getMonth()]} ${dt.getFullYear()}`; };
+const ICON = {
+  up: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  chevL: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  cal: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  exp: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3-3 3 3"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  wallet: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M7 15h4"/></svg>',
+  nfc: '<svg viewBox="0 0 24 24"><path d="M8 7c1.5 3 1.5 7 0 10M12 5c2.2 4 2.2 10 0 14M16 3c3 5 3 13 0 18"/></svg>',
+  filter: '<svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></svg>',
+};
+
+/* ================= Daten & Speicher (gleiches Prinzip wie Familienfinanzen) =================
+   Die Wahrheit ist eine JSON-Datei: cashflow.json im OneDrive-Ordner «1_Eigene Finanzen».
+   Ordner-Modus (PC mit Edge/Chrome): liest und schreibt cashflow.json direkt im OneDrive-Ordner
+     und übernimmt Exporte vom Handy (cashflow-handy-….json → Unterordner «Handy-Importe»).
+   Geräte-Modus (Handy, andere Browser): Daten im Gerätespeicher, Abgleich über «Datei laden» / «Sichern».
+   Optional: automatischer Abgleich über ein privates GitHub-Repository (Zugangsschlüssel nur im Browser). */
+const MAIN = 'cashflow.json';
+const HANDY = /^cashflow-handy.*\.json$/i;
+const FOLDER = '1_Eigene Finanzen';
+const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MODE = ('showDirectoryPicker' in window && !IS_MOBILE) ? 'dir' : 'local';
+const stamp = () => new Date().toISOString();
+const when = iso => new Date(iso).toLocaleString('de-CH', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+let data = null, dir = null, fileMod = 0, meta = { changes: 0, loaded: null, saved: null };
+
+/* ---------- Gerätespeicher ---------- */
+const idb = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('cashflow', 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        if (!d.objectStoreNames.contains('tx')) d.createObjectStore('tx', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+      };
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async get(k) { const db = await this.open(); return new Promise((res, rej) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  async set(k, v) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); },
+  // Version 1.0 hat Buchungen einzeln gespeichert – einmalig übernehmen
+  async legacy() { const db = await this.open(); return new Promise(res => { const r = db.transaction('tx').objectStore('tx').getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }); },
+};
+
+/* ---------- Format, Prüfung, Zusammenführen ---------- */
+function validTx(t) {
+  return t && typeof t.id === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) && (t.type === 'expense' || t.type === 'income') &&
+    typeof t.cat === 'string' && typeof t.sub === 'string' && typeof t.amount === 'number' && isFinite(t.amount);
+}
+const normTx = t => {
+  const o = { id: t.id, date: t.date, type: t.type, cat: t.cat, sub: t.sub, amount: r2(t.amount), note: String(t.note || '').slice(0, 200), agg: !!t.agg };
+  if (t.src) o.src = t.src; if (t.ts) o.ts = t.ts; if (t.geaendert) o.geaendert = t.geaendert;
+  return o;
+};
+function check(d) {
+  if (Array.isArray(d)) d = { transactions: d };
+  if (!d || !Array.isArray(d.transactions)) throw new Error('Die Datei hat nicht das erwartete Format (transactions fehlt).');
+  return {
+    app: 'cashflow', version: 1,
+    settings: { name: '', budgets: null, customSubs: {}, ...(d.settings || {}) },
+    stand: { ...(d.stand || {}) },
+    geloescht: Array.isArray(d.geloescht) ? d.geloescht : [],
+    transactions: d.transactions.filter(validTx).map(normTx),
+  };
+}
+// a und b sind zwei Stände derselben Daten (z. B. Handy und PC). Ergebnis: alle Buchungen beider Seiten,
+// bei gleicher Buchung gewinnt die neuere Änderung, gelöschte Buchungen bleiben gelöscht.
+function mergeData(a, b) {
+  const del = new Set([...(a.geloescht || []), ...(b.geloescht || [])]);
+  const m = new Map();
+  for (const e of b.transactions || []) m.set(e.id, e);
+  for (const e of a.transactions || []) { const o = m.get(e.id); if (!o || (e.geaendert || '') > (o.geaendert || '')) m.set(e.id, e); }
+  const out = { ...b, stand: { ...(b.stand || {}) } };
+  out.transactions = [...m.values()].filter(e => !del.has(e.id));
+  out.geloescht = [...del];
+  if ((a.stand?.settings || '') > (b.stand?.settings || '')) { out.settings = a.settings; out.stand.settings = a.stand.settings; }
+  return out;
+}
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function useData(d) { data = d; S.tx = d.transactions; S.settings = d.settings; }
+function show(d) { useData(d); render(); refreshChrome(); }
+
+/* ---------- Änderungen ---------- */
+function upsertTx(t) {
+  t.geaendert = stamp();
+  const i = data.transactions.findIndex(x => x.id === t.id);
+  if (i >= 0) data.transactions[i] = t; else data.transactions.push(t);
+  S.tx = data.transactions;
+  render(); save();
+}
+function removeTx(ids) {
+  const s = new Set(ids);
+  data.geloescht = [...new Set([...data.geloescht, ...ids])];
+  data.transactions = data.transactions.filter(t => !s.has(t.id));
+  S.tx = data.transactions;
+  render(); save();
+}
+function touchSettings() { data.stand.settings = stamp(); render(); save(); }
+
+function save() {
+  if (MODE === 'dir' && dir) { pendingWrite = true; syncDir(); }
+  else persistLocal().catch(e => banner('Konnte nicht im Gerätespeicher sichern: ' + e.message));
+  scheduleCloud();
+}
+
+/* ---------- Ordner-Modus (PC) ---------- */
+async function connectDir() {
+  try {
+    const h = await showDirectoryPicker({ id: 'cashflow', mode: 'readwrite' });
+    try { await h.getFileHandle(MAIN); }
+    catch (e) {
+      if (!confirm(`Im Ordner «${h.name}» liegt keine ${MAIN}.\n\nNeu anlegen${data ? ' (mit den Daten dieses Browsers)' : ''}? Empfohlen ist der Ordner «${FOLDER}».`)) return;
+      const w = await (await h.getFileHandle(MAIN, { create: true })).createWritable();
+      await w.write(JSON.stringify(data || check({ transactions: [] }), null, 2)); await w.close();
+    }
+    dir = h; await idb.set('dir', h).catch(() => {});
+    await syncDir(true);
+  } catch (e) { if (e.name !== 'AbortError') banner('Ordner konnte nicht geöffnet werden: ' + e.message); }
+}
+let busy = Promise.resolve(), pendingWrite = false;
+function syncDir(first) { busy = busy.then(() => doSyncDir(first)).catch(e => { status('Speichern fehlgeschlagen'); banner('Fehler beim Abgleich mit der Datei: ' + e.message + ' – zur Sicherheit «Backup» klicken.'); }); return busy; }
+async function doSyncDir(first) {
+  const fh = await dir.getFileHandle(MAIN), f = await fh.getFile();
+  let d = data;
+  const changedOnDisk = first || f.lastModified !== fileMod;
+  if (changedOnDisk) { const disk = check(JSON.parse(await f.text())); d = d ? mergeData(d, disk) : disk; }
+  // Exporte vom Handy einlesen und danach in den Unterordner «Handy-Importe» verschieben
+  const imported = [];
+  for await (const [name, h] of dir.entries()) {
+    if (h.kind !== 'file' || !HANDY.test(name)) continue;
+    try { d = mergeData(check(JSON.parse(await (await h.getFile()).text())), d); imported.push([name, h]); }
+    catch (e) { banner(`«${name}» konnte nicht gelesen werden: ${e.message}`); }
+  }
+  const before = JSON.stringify(data);
+  useData(d);
+  const needWrite = imported.length || (!first && before !== JSON.stringify(data)) || pendingWrite || (first && meta.changes);
+  if (needWrite || (changedOnDisk && !same(data, check(JSON.parse(await (await fh.getFile()).text()))))) {
+    const w = await fh.createWritable(); await w.write(JSON.stringify(data, null, 2)); await w.close();
+  }
+  pendingWrite = false;
+  fileMod = (await fh.getFile()).lastModified;
+  if (imported.length) {
+    const arch = await dir.getDirectoryHandle('Handy-Importe', { create: true });
+    for (const [name, h] of imported) { const w = await (await arch.getFileHandle(name, { create: true })).createWritable(); await w.write(await h.getFile()); await w.close(); await dir.removeEntry(name); }
+  }
+  meta.saved = stamp(); meta.changes = 0;
+  await idb.set('data', data).catch(() => {}); await idb.set('meta', meta).catch(() => {});
+  if (before !== JSON.stringify(data) || first) render();
+  status(`${MAIN} · gespeichert ${new Date().toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })}`);
+  banner(imported.length ? `${imported.length} Export${imported.length > 1 ? 'e' : ''} vom Handy übernommen (verschoben nach «Handy-Importe»).` : '');
+  refreshChrome();
+  if (first) scheduleCloud(50);
+}
+
+/* ---------- Geräte-Modus (Handy) ---------- */
+async function persistLocal() {
+  meta.changes++;
+  await idb.set('data', data); await idb.set('meta', meta);
+  showLocalState();
+}
+function showLocalState() {
+  if (cloudOn()) { cloudUi(); return; }
+  if (MODE === 'dir') {   // PC ohne Ordner-Freigabe
+    status('Ordner nicht verbunden');
+    banner(`Ordner «${FOLDER}» verbinden, damit Cashflow direkt in ${MAIN} speichert${meta.changes ? ` (${meta.changes} Änderung${meta.changes > 1 ? 'en' : ''} nur in diesem Browser)` : ''}.`, { label: 'Ordner verbinden', fn: connectDir });
+    refreshChrome(); return;
+  }
+  status(meta.loaded ? `Datei geladen ${when(meta.loaded)}` + (meta.saved ? ` · gesichert ${when(meta.saved)}` : '') : 'Noch keine Datei geladen');
+  const old = meta.loaded && Date.now() - new Date(meta.loaded) > 36e5 * 24 * 3;
+  banner(meta.changes ? `${meta.changes} Änderung${meta.changes > 1 ? 'en sind' : ' ist'} nur auf diesem Gerät. Tippe oben auf «Sichern» (Pfeil nach oben) und speichere die Datei im OneDrive-Ordner ${FOLDER}.`
+    : old ? 'Die geladenen Daten sind älter als drei Tage. Für den neuesten Stand oben «Datei laden» (Pfeil nach unten) tippen.' : '');
+  refreshChrome();
+}
+async function importFile(file) {
+  try {
+    const d = check(JSON.parse(await file.text()));
+    const merged = data ? mergeData(data, d) : d;
+    meta.loaded = stamp();
+    show(merged);
+    if (MODE === 'dir' && dir) { pendingWrite = true; await syncDir(); }
+    else { await idb.set('data', data); await idb.set('meta', meta); showLocalState(); }
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    scheduleCloud();
+    toast(`${d.transactions.length} Buchungen aus «${file.name}» übernommen`);
+  } catch (e) { banner('Datei konnte nicht gelesen werden: ' + e.message); }
+}
+async function shareFile() {
+  const n = new Date(), p = v => String(v).padStart(2, '0');
+  const name = `cashflow-handy-${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}.json`;
+  const file = new File([JSON.stringify(data, null, 2)], name, { type: 'application/json' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: 'Cashflow' });
+    else downloadFile(file);
+    meta.changes = 0; meta.saved = stamp(); await idb.set('meta', meta); showLocalState();
+  } catch (e) { if (e.name !== 'AbortError') { downloadFile(file); banner(`Teilen nicht möglich – die Datei wurde heruntergeladen. Bitte in den OneDrive-Ordner ${FOLDER} verschieben.`); } }
+}
+function downloadFile(file) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+const backup = () => downloadFile(new File([JSON.stringify(data, null, 2)], MAIN, { type: 'application/json' }));
+
+/* ---------- Automatischer Abgleich über privates GitHub-Repository ---------- */
+// Jedes Gerät hält seine Daten lokal (offline nutzbar) und gleicht sie mit der Datei im Repository ab:
+// holen → zusammenführen (mergeData) → falls nötig zurückschreiben. GitHub prüft per «sha», dass niemand
+// dazwischen geschrieben hat; sonst wird neu geholt und nochmals zusammengeführt.
+const CLOUD_REPO = 'stef2791-cyber/cashflow-daten', CLOUD_PATH = MAIN;
+let cloud = (() => { try { return JSON.parse(localStorage.getItem('cf-cloud')) || null; } catch (e) { return null; } })();
+const cloudOn = () => !!(cloud && cloud.token);
+let cloudState = { busy: false, last: null, error: null, again: false }, cloudTimer = null;
+const b64enc = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 0x8000) o += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(o); };
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+async function ghApi(cfg, path, opts = {}) {
+  const r = await fetch('https://api.github.com/repos/' + cfg.repo + path, {
+    method: opts.method || 'GET', cache: 'no-store',
+    headers: { Authorization: 'Bearer ' + cfg.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (opts.allow404 && r.status === 404) return null;
+  if (!r.ok) { const e = new Error(r.status === 401 ? 'Zugangsschlüssel ungültig oder abgelaufen' : r.status === 403 || r.status === 404 ? 'Kein Zugriff auf das Repository – Schlüssel-Berechtigung prüfen' : r.status === 409 || r.status === 422 ? 'conflict' : 'GitHub antwortet nicht (' + r.status + ')'); e.status = r.status; throw e; }
+  return r.json();
+}
+// Dateien über 1 MB liefert die Contents-API ohne Inhalt – dann über die Blob-API holen
+async function ghContent(cfg, res) { return res.content ? b64dec(res.content) : b64dec((await ghApi(cfg, '/git/blobs/' + res.sha)).content); }
+function scheduleCloud(ms = 1200) { if (!cloudOn()) return; clearTimeout(cloudTimer); cloudTimer = setTimeout(cloudSync, ms); }
+async function cloudSync() {
+  if (!cloudOn()) return;
+  if (cloudState.busy) { cloudState.again = true; return; }
+  cloudState.busy = true; cloudUi();
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const res = await ghApi(cloud, '/contents/' + encodeURIComponent(CLOUD_PATH), { allow404: true });
+      const remote = res ? check(JSON.parse(await ghContent(cloud, res))) : null;
+      if (!data && !remote) throw new Error('Im Repository liegt noch keine Datei.');
+      const merged = !data ? remote : remote ? mergeData(data, remote) : data;
+      if (!data || !same(merged, data)) {
+        show(merged);
+        if (MODE === 'dir' && dir) { pendingWrite = true; await syncDir(); }   // OneDrive-Datei am PC mitschreiben
+        else await idb.set('data', data);
+      }
+      if (remote && same(data, remote)) break;
+      try {
+        await ghApi(cloud, '/contents/' + encodeURIComponent(CLOUD_PATH), { method: 'PUT', body: { message: `Abgleich ${IS_MOBILE ? 'Handy' : 'PC'} ${new Date().toLocaleString('de-CH')}`, content: b64enc(JSON.stringify(data, null, 2)), ...(res ? { sha: res.sha } : {}) } });
+        break;
+      } catch (e) { if (e.message !== 'conflict' || attempt >= 3) throw e; }
+    }
+    meta.changes = 0; await idb.set('meta', meta).catch(() => {}); await idb.set('data', data).catch(() => {});
+    cloudState.last = stamp(); cloudState.error = null;
+  } catch (e) { cloudState.error = (!navigator.onLine || e instanceof TypeError) ? 'offline' : e.message; }
+  cloudState.busy = false; cloudUi();
+  if (cloudState.again) { cloudState.again = false; cloudSync(); }
+}
+function cloudUi() {
+  if (!cloudOn()) return;
+  if (!data) { status(cloudState.busy ? 'Gleicht ab …' : ''); return; }
+  status(cloudState.busy ? 'Gleicht ab …' : cloudState.error === 'offline' ? 'Offline – Abgleich folgt' : cloudState.error ? 'Abgleich fehlgeschlagen' : cloudState.last ? 'Abgeglichen ' + when(cloudState.last) : 'Automatischer Abgleich');
+  if (cloudState.error && cloudState.error !== 'offline') banner('Automatischer Abgleich fehlgeschlagen: ' + cloudState.error + '.', { label: 'Einstellungen', fn: openCloudDlg });
+  else if (!/übernommen/.test($('#banner').textContent) && !(MODE === 'dir' && !dir)) banner('');
+  refreshChrome();
+}
+function openCloudDlg() {
+  $('#cRepo').value = cloud?.repo || CLOUD_REPO; $('#cToken').value = '';
+  $('#cToken').placeholder = cloudOn() ? 'gespeichert – nur zum Ändern neu eingeben' : 'github_pat_…';
+  $('#cOff').hidden = !cloudOn(); $('#cMsg').textContent = '';
+  if ($('#settingsDlg').open) $('#settingsDlg').close();
+  $('#cloudDlg').showModal();
+}
+function disconnectCloud() {
+  if (!confirm('Automatischen Abgleich auf diesem Gerät ausschalten?\n\nDie Daten auf dem Gerät und im Repository bleiben erhalten.')) return;
+  cloud = null; try { localStorage.removeItem('cf-cloud'); } catch (e) {}
+  $('#cloudDlg').close(); banner('');
+  if (data) { if (MODE === 'dir' && dir) status(`${MAIN} · verbunden`); else showLocalState(); }
+  refreshChrome();
+}
+async function connectCloud(ev) {
+  ev.preventDefault();
+  const cfg = { repo: $('#cRepo').value.trim() || CLOUD_REPO, token: $('#cToken').value.trim() || cloud?.token || '' };
+  if (!cfg.token) { $('#cMsg').textContent = 'Bitte den Zugangsschlüssel einfügen.'; return; }
+  $('#cMsg').textContent = 'Verbindung wird geprüft …'; $('#cOk').disabled = true;
+  try {
+    await ghApi(cfg, ''); await ghApi(cfg, '/contents/' + encodeURIComponent(CLOUD_PATH), { allow404: true });
+    cloud = cfg; try { localStorage.setItem('cf-cloud', JSON.stringify(cfg)); } catch (e) {}
+    $('#cloudDlg').close(); await cloudSync();
+  } catch (e) { $('#cMsg').textContent = (e instanceof TypeError ? 'Keine Verbindung zu GitHub.' : e.message); }
+  $('#cOk').disabled = false;
+}
+
+/* ---------- Statusanzeige ---------- */
+function status(t) { $('#status').textContent = t || ''; }
+let bannerFn = null;
+function banner(msg, action) {
+  const b = $('#banner'); b.hidden = !msg;
+  bannerFn = action?.fn || null;
+  b.innerHTML = msg ? `<span>${esc(msg)}</span>${action ? `<button type="button" class="btn small primary" data-banner>${esc(action.label)}</button>` : ''}` : '';
+}
+function dataState() {
+  const on = cloudOn(), cs = cloudState;
+  const unsaved = !on && !(MODE === 'dir' && dir) && meta.changes > 0;
+  return on ? (cs.error && cs.error !== 'offline' ? ['warn', 'Abgleich gestört'] : cs.error ? ['warn', 'Offline'] : ['ok', 'Synchron'])
+    : unsaved ? ['warn', `${meta.changes} ungesichert`] : ['ok', MODE === 'dir' && dir ? 'Gespeichert' : 'Aktuell'];
+}
+function refreshChrome() {
+  const has = !!data;
+  $('#btnExport').hidden = !has;
+  $('#btnLoad').hidden = !has || cloudOn() || MODE !== 'local';
+  $('#btnSync').hidden = !has || !(cloudOn() || MODE === 'local');
+  $('#btnSync').title = cloudOn() ? 'Jetzt abgleichen' : 'Änderungen als Datei sichern';
+  $('#btnSync').innerHTML = (cloudOn()
+    ? '<svg viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .8-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8H7z"/>' + (cloudState.busy ? '<path d="M12 10v5M9.5 12.5 12 15l2.5-2.5"/>' : '') + '</svg>'
+    : '<svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg>')
+    + ((cloudOn() && cloudState.error && cloudState.error !== 'offline') ? '<span class="badge">!</span>' : (!cloudOn() && meta.changes && MODE === 'local') ? `<span class="badge">${meta.changes}</span>` : '');
+  $('.fab').hidden = !has;
+  const [kind, txt] = dataState();
+  $('#chipTitle').textContent = MODE === 'dir' && dir ? (dir.name || 'Ordner') : 'Dieses Gerät';
+  $('#chipTag').className = 'tag ' + kind; $('#chipTag').textContent = has ? txt : '';
+  if ($('#setData')) $('#setData').innerHTML = dataSection();
+}
+function dataSection() {
+  const on = cloudOn(), cs = cloudState, [kind, txt] = dataState();
+  const nTx = S.tx.length, nAgg = S.tx.filter(t => t.agg).length;
+  return `<h3>Daten & Sicherung <span class="tag ${kind}">${txt}</span></h3>
+    <div class="kv-rows">
+      <div><span>Datei</span><b>${MAIN} im OneDrive-Ordner ${FOLDER}</b></div>
+      <div><span>${MODE === 'dir' ? 'OneDrive-Datei' : 'Speicherort'}</span><b>${MODE === 'dir' ? (dir ? (meta.saved ? 'gespeichert ' + when(meta.saved) : esc(dir.name)) : '<button class="linkbtn" data-set="dir">verbinden</button>') : 'Dieses Gerät' + (meta.loaded ? ' · Datei geladen ' + when(meta.loaded) : '')}</b></div>
+      <div><span>Abgleich</span><b><button class="linkbtn" data-set="cloud">${on ? (cs.busy ? 'läuft …' : cs.last ? 'automatisch · ' + when(cs.last) : 'automatisch') : 'einrichten'}</button></b></div>
+      <div><span>Buchungen</span><b>${nTx} (davon ${nAgg} Monatssummen aus Excel)</b></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn small primary" data-set="backup">Backup herunterladen</button>
+      ${MODE === 'local' && !on ? '<button class="btn small" data-set="share">Sichern (Datei teilen)</button>' : ''}
+      <button class="btn small" data-set="load">Datei laden</button>
+      ${MODE === 'dir' && !dir ? '<button class="btn small" data-set="dir">Ordner verbinden</button>' : ''}
+      <button class="btn small" data-set="csv">Alles als CSV (Excel)</button>
+    </div>`;
+}
+
+/* ---------- Startseite ohne Daten ---------- */
+let start = { text: '', label: '', fn: null, steps: '' };
+function viewEmpty() {
+  return `<section class="page-head"><h1>Daten verbinden</h1></section>
+  <section class="card empty-card">
+    <p>${start.text}</p>
+    <div class="btn-row"><button class="btn primary" data-start>${esc(start.label)}</button>
+    <button class="btn ghost" data-set="cloud">Mit automatischem Abgleich verbinden</button></div>
+    <ol class="steps">${start.steps}</ol>
+  </section>`;
+}
+
+/* ================= Zustand ================= */
+const S = {
+  tx: [],
+  settings: { name: '', budgets: null, customSubs: {} },
+  view: 'home',
+  month: curMonth(),
+  year: mkY(curMonth()),
+  trendCat: 'Essen',
+  open: new Set(),
+  list: { month: '', cat: '', type: '', q: '', limit: 150 },
+};
+let IDX = null; // Monatsindex, nach jeder Datenänderung neu
+
+function buildIndex() {
+  const m = {};
+  for (const t of S.tx) {
+    const k = t.date.slice(0, 7);
+    const o = m[k] ??= { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0 };
+    o.n++;
+    if (t.type === 'income') {
+      o.inc += t.amount;
+      o.incSubs[t.sub] = (o.incSubs[t.sub] || 0) + t.amount;
+    } else {
+      o.exp += t.amount;
+      o.cats[t.cat] = (o.cats[t.cat] || 0) + t.amount;
+      const sk = t.cat + '|' + t.sub;
+      o.subs[sk] = (o.subs[sk] || 0) + t.amount;
+      if (t.agg) o.agg = true;
+      else { o.daily = true; o.days[t.date] = (o.days[t.date] || 0) + t.amount; }
+    }
+  }
+  IDX = m;
+}
+const M = mk => IDX[mk] || { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0 };
+const firstMonth = () => Object.keys(IDX).sort()[0] || curMonth();
+const allMonthsDesc = () => {
+  const out = []; let k = curMonth(); const last = Object.keys(IDX).sort().pop();
+  if (last && last > k) k = last;
+  const f = firstMonth();
+  while (k >= f) { out.push(k); k = addMonths(k, -1); }
+  return out;
+};
+const subsFor = catId => {
+  const base = catId === INCOME.id ? INCOME.subs : (catOf(catId).subs || []);
+  const extra = (S.settings.customSubs || {})[catId] || [];
+  const seen = new Set(S.tx.filter(t => t.cat === catId).map(t => t.sub));
+  return [...new Set([...base, ...extra, ...seen])];
+};
+
+/* Budgets: gespeichert oder Ø der letzten 12 abgeschlossenen Monate (auf 10 aufgerundet) */
+function defaultBudgets() {
+  const b = {}; const end = curMonth();
+  const months = []; for (let i = 1; i <= 12; i++) { const k = addMonths(end, -i); if (IDX[k]) months.push(k); }
+  for (const c of CATS) {
+    const sum = months.reduce((a, k) => a + (M(k).cats[c.id] || 0), 0);
+    b[c.id] = months.length ? Math.ceil(sum / months.length / 10) * 10 : 0;
+  }
+  return b;
+}
+const budgets = () => S.settings.budgets || defaultBudgets();
+const budgetTotal = () => Object.values(budgets()).reduce((a, v) => a + (+v || 0), 0);
+
+/* ================= Rendering ================= */
+const tipFns = {};
+let chartSeq = 0;
+
+function setView(v, opts = {}) {
+  S.view = v;
+  Object.assign(S, opts);
+  render();
+  if (!opts.keepScroll) window.scrollTo({ top: 0 });
+}
+
+function render() {
+  buildIndex();
+  for (const k in tipFns) delete tipFns[k];
+  chartSeq = 0;
+  $$('.nav .pill').forEach(b => { if (b.dataset.nav === S.view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const initials = (S.settings.name || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+  $('#avatarInitials').textContent = initials;
+  const v = $('#view');
+  if (!data) { v.innerHTML = viewEmpty(); return; }
+  v.innerHTML = S.view === 'analyse' ? viewAnalyse() : S.view === 'buchungen' ? viewList() : viewHome();
+  drawCharts();
+}
+
+function greeting() {
+  const h = new Date().getHours();
+  const g = h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
+  return S.settings.name ? `${g}, ${esc(S.settings.name)}!` : `${g}!`;
+}
+
+function monthSelect(id = 'monthSel', value = S.month, withAll = false) {
+  return `<label class="tb tb-select">${ICON.cal}<select id="${id}" aria-label="Monat wählen">
+    ${withAll ? `<option value="">Alle Monate</option>` : ''}
+    ${allMonthsDesc().map(k => `<option value="${k}" ${k === value ? 'selected' : ''}>${monthLabel(k)}</option>`).join('')}
+  </select></label>`;
+}
+
+/* ---------- Übersicht ---------- */
+function viewHome() {
+  const mk = S.month, m = M(mk), prev = M(addMonths(mk, -1));
+  const B = budgetTotal(), bud = budgets();
+  const save = m.inc - m.exp, rate = m.inc ? save / m.inc : NaN;
+  const cats = CATS.map(c => ({ c, v: m.cats[c.id] || 0 })).filter(x => x.v > 0 || (bud[x.c.id] || 0) > 0).sort((a, b) => b.v - a.v);
+  if (!S.open.size && cats[0]) S.open.add(cats[0].c.id);
+
+  const tree = cats.map(({ c, v }) => {
+    const open = S.open.has(c.id), b = +bud[c.id] || 0, ratio = b ? v / b : (v ? 1 : 0);
+    const subs = subsFor(c.id).map(s => [s, m.subs[c.id + '|' + s] || 0]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    return `<li>
+      <button class="tree-row" data-action="toggle" data-cat="${esc(c.id)}" aria-expanded="${open}">
+        <span class="car"></span><span class="dot" style="background:${catColor(c.id)}"></span>
+        <span>${esc(c.id)}</span><span class="v">${money(v)}</span>
+      </button>
+      <div class="bar ${ratio > 1 ? 'over' : ''}" title="${b ? `Budget CHF ${money0(b)} · ${pct(ratio)}` : 'kein Budget'}"><i style="width:${Math.min(100, ratio * 100)}%;background:${catColor(c.id)}"></i></div>
+      ${open ? `${b ? `<div class="budget-hint">${money0(v)} von ${money0(b)} Budget${ratio > 1 ? ' · überzogen' : ''}</div>` : ''}
+        <ul class="subs">${subs.map(([s, sv]) => `<li><span>${esc(s)}</span><span>${money(sv)}</span></li>`).join('') || '<li><span>Noch keine Ausgaben</span></li>'}</ul>` : ''}
+    </li>`;
+  }).join('');
+
+  // Ausgabenplan
+  const delta = prev.exp ? (m.exp - prev.exp) / prev.exp : NaN;
+  const maxBar = Math.max(prev.exp, m.exp, B, 1);
+  const h = v => Math.max(3, (v / maxBar) * 100);
+
+  // Gauge-Werte
+  const isCur = mk === curMonth();
+  const day = +todayStr().slice(8, 10), dim = daysIn(mk);
+  const forecast = isCur && day >= 7 && m.daily ? Math.max(m.exp, m.exp / day * dim) : m.exp;
+  const avail = B - m.exp;
+
+  // Einnahmen / Sparen (letzte 12 Monate)
+  const months12 = Array.from({ length: 12 }, (_, i) => addMonths(mk, i - 11));
+  const incAvg = avgOf(months12.slice(0, 11).map(k => M(k).inc), months12.slice(0, 11));
+  const incDelta = incAvg ? (m.inc - incAvg) / incAvg : NaN;
+
+  const recent = [...S.tx].filter(t => !t.agg).sort(sortTx).slice(0, 6);
+  const recentAny = recent.length ? recent : [...S.tx].sort(sortTx).slice(0, 6);
+
+  return `
+  <section class="page-head">
+    <h1>${greeting()}</h1>
+    <button class="btn primary big" data-action="add">${ICON.plus} Neue Ausgabe</button>
+  </section>
+  <div class="toolbar">
+    <button class="tb round" data-action="month" data-d="-1" aria-label="Vorheriger Monat">${ICON.chevL}</button>
+    ${monthSelect()}
+    <button class="tb round" data-action="month" data-d="1" aria-label="Nächster Monat">${ICON.chev}</button>
+    <button class="tb has-lbl" data-action="export-month" aria-label="Als CSV exportieren">${ICON.exp}<span class="lbl">Export</span></button>
+    <span class="tb-spacer"></span>
+    <form class="search" role="search" data-form="search">${ICON.search}<input name="q" placeholder="Suchen" aria-label="Buchungen durchsuchen"></form>
+  </div>
+
+  <div class="grid">
+    <section class="card row-2" aria-labelledby="h-month">
+      <div class="card-head"><h2 id="h-month">Mein Monat</h2><button class="link-pill filled" data-action="add">${ICON.plus} Erfassen</button></div>
+      <div class="mcard" aria-hidden="true">
+        <div class="strip"><div class="dots"><i></i><i></i></div><div><small>Sparquote</small><b>${isNaN(rate) ? '–' : pct(rate)}</b></div></div>
+        <div class="face">
+          <div class="brand"><strong>${MN[mkM(mk) - 1]}</strong>${ICON.nfc}</div>
+          <div class="bottom"><div><small>Einnahmen</small><b>${money(m.inc)}</b></div><span class="chip">${String(mkM(mk)).padStart(2, '0')}/${String(mkY(mk)).slice(2)}</span></div>
+        </div>
+      </div>
+      <div class="total-row"><span class="lbl">${ICON.wallet} Ausgaben</span><span class="val">CHF ${money(m.exp)}</span></div>
+      ${cats.length ? `<ul class="tree">${tree}</ul>` : `<div class="empty">Noch keine Ausgaben in ${monthLabel(mk)}.<br><button class="btn primary" data-action="add">${ICON.plus} Erste Ausgabe erfassen</button></div>`}
+      <div class="total-row" style="border:0;border-top:1px solid var(--line);margin-top:10px;padding-top:16px"><span class="lbl" style="font-size:18px">Sparbetrag</span><span class="val" style="font-size:18px">CHF ${money(save)}</span></div>
+    </section>
+
+    <section class="card" aria-labelledby="h-plan">
+      <div class="card-head"><h2 id="h-plan">Ausgabenplan</h2><button class="link-pill" data-nav="analyse">Details ${ICON.chev}</button></div>
+      <div class="plan">
+        <div class="plan-head"><div class="hero"><span class="cur-faint">CHF</span>${short(m.exp)}</div><p>Ausgaben<br>im ${MN[mkM(mk) - 1]}</p></div>
+        <div class="plan-cols" role="img" aria-label="Vormonat ${money0(prev.exp)}, ${monthLabel(mk)} ${money0(m.exp)}, Budget ${money0(B)} Franken">
+          <div class="plan-col"><span class="pv">${money0(prev.exp)}</span><span class="pl">${monthShort(addMonths(mk, -1))}</span><div class="pb prev" style="height:${h(prev.exp)}%"></div></div>
+          <div class="plan-col"><span class="pv">${money0(m.exp)}</span><span class="pl">${monthShort(mk)}</span><div class="pb now" style="height:${h(m.exp)}%">${isNaN(delta) ? '' : `<span class="badge-round">${delta > 0 ? '+' : '−'}${nf0.format(Math.abs(delta * 100))}%</span>`}</div></div>
+          <div class="plan-col"><span class="pv">${money0(B)}</span><span class="pl">Budget</span><div class="pb budget ${m.exp > B ? 'over' : ''}" style="height:${h(B)}%"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-gauge">
+      <h2 id="h-gauge" class="sr-only">Budget verfügbar</h2>
+      <div class="gauge-wrap">
+        <div class="gauge">${gaugeSVG(m.exp, forecast, B)}
+          <div class="gauge-center"><div class="hero"><span class="cur-faint">CHF</span>${money0(Math.abs(avail))}</div>
+          <div class="lbl ${avail < 0 ? 'neg' : ''}">${avail < 0 ? 'über Budget' : 'Verfügbar'}</div></div>
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--hot)"></i>Ausgegeben</span>
+          <span><i class="dot" style="background:var(--sun)"></i>Hochrechnung</span>
+          <span><i class="dot" style="background:var(--accent)"></i>Puffer</span>
+        </div>
+        <p class="gauge-note">${isCur ? (day >= 7 && m.daily ? `Hochrechnung bis Monatsende: CHF ${money0(forecast)}` : 'Hochrechnung ab dem 7. Tag') : `Budget ${monthLabel(mk)}: CHF ${money0(B)}`}</p>
+      </div>
+    </section>
+
+    <section class="card line-card" aria-labelledby="h-inc">
+      <div class="card-head"><h2 id="h-inc">Einnahmen</h2><span class="sub">12 Monate</span></div>
+      <div class="line-body">
+        <div class="chart" data-chart="line" data-key="inc" data-mk="${mk}"></div>
+        <div class="line-figure"><div class="hero"><span class="cur-faint">CHF</span>${money0(m.inc)}</div>
+          ${deltaBadge(incDelta, 'vs. Ø 11 Mt.')}</div>
+      </div>
+    </section>
+
+    <section class="card line-card purple" aria-labelledby="h-save">
+      <div class="card-head"><h2 id="h-save">Sparbetrag</h2><span class="sub">12 Monate</span></div>
+      <div class="line-body">
+        <div class="chart" data-chart="line" data-key="save" data-mk="${mk}" data-on="purple"></div>
+        <div class="line-figure"><div class="hero"><span class="cur-faint">CHF</span>${save < 0 ? '−' : ''}${money0(Math.abs(save))}</div>
+          ${isNaN(rate) ? '' : deltaBadge(rate, 'Sparquote', true)}</div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-recent">
+      <div class="card-head"><h2 id="h-recent">Letzte Buchungen</h2><button class="link-pill" data-nav="buchungen">Alle ${ICON.chev}</button></div>
+      ${recentAny.length ? `<ul class="txlist">${recentAny.map(txItem).join('')}</ul>` : `<div class="empty">Noch keine Buchungen.</div>`}
+    </section>
+
+    <section class="card span-2" aria-labelledby="h-days">
+      <div class="card-head"><h2 id="h-days">Tagesverlauf</h2><span class="sub">${m.daily ? `Ø pro Tag CHF ${money(Object.values(m.days).reduce((a, v) => a + v, 0) / (isCur ? day : dim))}` : monthLabel(mk)}</span></div>
+      ${m.daily ? `<div class="chart" data-chart="days" data-mk="${mk}" style="height:220px"></div>`
+        : `<div class="empty">${m.agg ? 'Für diesen Monat gibt es nur Monatssummen aus Excel – der Tagesverlauf erscheint, sobald du Ausgaben einzeln erfasst.' : 'Noch keine Einzelbuchungen in diesem Monat.'}</div>`}
+    </section>
+  </div>`;
+}
+
+function avgOf(vals, months) {
+  const used = vals.filter((v, i) => IDX[months[i]]);
+  return used.length ? used.reduce((a, v) => a + v, 0) / used.length : 0;
+}
+function deltaBadge(v, note, plain = false) {
+  if (!isFinite(v)) return '';
+  const up = v >= 0;
+  return `<div class="delta ${up ? 'up' : 'down'}"><i>${up ? ICON.up : ICON.down}</i>${plain ? '' : (up ? '+' : '')}${pct(v).replace('-', '−')} <small>${esc(note)}</small></div>`;
+}
+const sortTx = (a, b) => b.date.localeCompare(a.date) || (b.ts || 0) - (a.ts || 0);
+
+function txItem(t) {
+  const c = catOf(t.cat);
+  const title = t.note ? esc(t.note) : esc(t.sub);
+  const sub = `${t.note ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : fmtDate(t.date)}`;
+  return `<li><button class="txitem" data-action="edit" data-id="${esc(t.id)}">
+    <span class="txicon" style="--cc:${t.type === 'income' ? 'var(--up)' : catColor(t.cat)}" aria-hidden="true">${c.icon}</span>
+    <span class="txmain"><b>${title}${t.agg ? '<span class="tag">Monatssumme</span>' : ''}</b><small>${sub}</small></span>
+    <span class="txamt ${t.type === 'income' ? 'in' : ''}">${money(t.amount)}</span>
+  </button></li>`;
+}
+
+/* ---------- Gauge ---------- */
+function gaugeSVG(spent, forecast, budget) {
+  const W = 300, H = 250, cx = 150, cy = 140, r = 118, sw = 22, SWEEP = 130;
+  const capDeg = (sw / 2) / r * 180 / Math.PI, gap = capDeg * 2 + 5;
+  const p = a => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
+  const arc = (a0, a1, rr = r) => {
+    const q = a => [cx + rr * Math.sin(a * Math.PI / 180), cy - rr * Math.cos(a * Math.PI / 180)];
+    const [x0, y0] = q(a0), [x1, y1] = q(a1);
+    return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${rr} ${rr} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+  };
+  const fr = Math.max(0, forecast - spent);
+  const buf = Math.max(0, budget - Math.max(spent, forecast));
+  const segs = [[spent, 'var(--hot)', 'Ausgegeben'], [fr, 'var(--sun)', 'Hochrechnung'], [buf, 'var(--accent)', 'Puffer']].filter(s => s[0] > 0.004);
+  const total = segs.reduce((a, s) => a + s[0], 0);
+  let out = `<path d="${arc(-SWEEP + 6, SWEEP - 6, r - 30)}" fill="none" stroke="var(--line)" stroke-width="1.5"/>`;
+  if (!total) {
+    out += `<path d="${arc(-SWEEP, SWEEP)}" fill="none" stroke="var(--pill)" stroke-width="${sw}" stroke-linecap="round"/>`;
+  } else {
+    const avail = 2 * SWEEP - gap * (segs.length - 1);
+    let a = -SWEEP;
+    const id = 'g' + (++chartSeq);
+    segs.forEach(([v, col, lbl], i) => {
+      const span = Math.max(0.5, v / total * avail);
+      const a1 = Math.min(SWEEP, a + span);
+      out += `<path d="${arc(a, a1)}" fill="none" style="stroke:${col}" stroke-width="${sw}" stroke-linecap="round"><title>${lbl}: CHF ${money0(v)}</title></path>`;
+      a = a1 + gap;
+    });
+  }
+  void p;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ausgegeben CHF ${money0(spent)} von Budget CHF ${money0(budget)}">${out}</svg>`;
+}
+
+/* ---------- Analyse ---------- */
+function yearsAvail() {
+  const ys = new Set(Object.keys(IDX).map(mkY)); ys.add(mkY(curMonth()));
+  return [...ys].sort();
+}
+function yearStats(y) {
+  const months = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`);
+  const used = months.filter(k => IDX[k] && (M(k).exp || M(k).inc));
+  const exp = months.reduce((a, k) => a + M(k).exp, 0), inc = months.reduce((a, k) => a + M(k).inc, 0);
+  const cats = {}, subs = {};
+  months.forEach(k => { const m = M(k); for (const c in m.cats) cats[c] = (cats[c] || 0) + m.cats[c]; for (const s in m.subs) subs[s] = (subs[s] || 0) + m.subs[s]; });
+  return { months, used, exp, inc, cats, subs, n: used.length || 1 };
+}
+
+function viewAnalyse() {
+  const y = S.year, st = yearStats(y), pv = yearStats(y - 1);
+  const save = st.inc - st.exp;
+  const rows = CATS.map(c => ({ c, v: st.cats[c.id] || 0, p: pv.cats[c.id] || 0 })).filter(r => r.v || r.p).sort((a, b) => b.v - a.v);
+  const deltaCell = (v, p) => p ? `<td class="${v > p ? 'pos' : 'neg'}">${v > p ? '+' : '−'}${nf0.format(Math.abs((v - p) / p * 100))}%</td>` : '<td class="faint">–</td>';
+  const table = rows.map(({ c, v, p }) => {
+    const open = S.open.has('a:' + c.id);
+    const subs = subsFor(c.id).map(s => ({ s, v: st.subs[c.id + '|' + s] || 0, p: pv.subs[c.id + '|' + s] || 0 })).filter(x => x.v || x.p).sort((a, b) => b.v - a.v);
+    return `<tr class="cat" data-action="toggle" data-cat="a:${esc(c.id)}" aria-expanded="${open}"><td><span class="dot" style="background:${catColor(c.id)}"></span>${esc(c.id)}</td><td>${money0(v)}</td><td>${money0(v / st.n)}</td><td>${money0(p)}</td>${deltaCell(v, p)}</tr>
+      ${open ? subs.map(x => `<tr class="sub"><td>${esc(x.s)}</td><td>${money0(x.v)}</td><td>${money0(x.v / st.n)}</td><td>${money0(x.p)}</td>${deltaCell(x.v, x.p)}</tr>`).join('') : ''}`;
+  }).join('');
+  const usedCats = CATS.filter(c => Object.keys(IDX).some(k => M(k).cats[c.id]));
+  if (!usedCats.find(c => c.id === S.trendCat) && usedCats[0]) S.trendCat = usedCats[0].id;
+
+  return `
+  <section class="page-head"><h1>Analyse ${y}</h1></section>
+  <div class="toolbar">
+    <div class="seg-pills" role="group" aria-label="Jahr">${yearsAvail().map(yy => `<button class="pill ${yy === y ? 'active' : ''}" data-action="year" data-y="${yy}">${yy}</button>`).join('')}</div>
+    <span class="tb-spacer"></span>
+    <button class="tb" data-action="export-year">${ICON.exp} Export ${y}</button>
+  </div>
+  <div class="kpis">
+    <div class="kpi dark"><span>Ausgaben ${y}</span><b>CHF ${money0(st.exp)}</b><small>${pv.exp ? `${st.exp > pv.exp ? '+' : '−'}${nf0.format(Math.abs((st.exp - pv.exp) / pv.exp * 100))}% vs. ${y - 1}` : '&nbsp;'}</small></div>
+    <div class="kpi"><span>Einnahmen</span><b>${money0(st.inc)}</b><small>${st.used.length} Monate erfasst</small></div>
+    <div class="kpi"><span>Sparbetrag</span><b>${save < 0 ? '−' : ''}${money0(Math.abs(save))}</b><small>Einnahmen − Ausgaben</small></div>
+    <div class="kpi"><span>Sparquote</span><b>${st.inc ? pct(save / st.inc) : '–'}</b><small>${pv.inc ? `${y - 1}: ${pct((pv.inc - pv.exp) / pv.inc)}` : '&nbsp;'}</small></div>
+    <div class="kpi"><span>Ø Ausgaben / Monat</span><b>${money0(st.exp / st.n)}</b><small>Budget ${money0(budgetTotal())}</small></div>
+  </div>
+  <div class="grid">
+    <section class="card span-3" aria-labelledby="h-stack">
+      <div class="card-head"><h2 id="h-stack">Ausgaben pro Monat</h2><span class="sub">nach Rubrik · Klick öffnet den Monat</span></div>
+      <div class="legend small">${CATS.filter(c => st.cats[c.id]).map(c => `<span><i class="dot" style="background:${catColor(c.id)}"></i>${esc(c.id)}</span>`).join('')}</div>
+      <div class="chart" data-chart="stack" data-y="${y}" style="height:300px"></div>
+    </section>
+    <section class="card span-2" aria-labelledby="h-tab">
+      <div class="card-head"><h2 id="h-tab">Rubriken</h2><span class="sub">Zeile antippen für Details</span></div>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Rubrik</th><th>${y}</th><th>Ø/Monat</th><th>${y - 1}</th><th>Δ</th></tr></thead>
+        <tbody>${table}<tr class="tot"><td>Total</td><td>${money0(st.exp)}</td><td>${money0(st.exp / st.n)}</td><td>${money0(pv.exp)}</td>${deltaCell(st.exp, pv.exp)}</tr></tbody>
+      </table></div>
+    </section>
+    <section class="card" aria-labelledby="h-io">
+      <div class="card-head"><h2 id="h-io">Ein- vs. Ausgaben</h2></div>
+      <div class="legend small"><span><i class="dot" style="background:var(--c1)"></i>Einnahmen</span><span><i class="dot" style="background:var(--c2)"></i>Ausgaben</span></div>
+      <div class="chart" data-chart="io" data-y="${y}" style="height:260px"></div>
+    </section>
+    <section class="card span-3" aria-labelledby="h-trend">
+      <div class="card-head"><h2 id="h-trend">Verlauf einer Rubrik</h2><span class="sub">alle Monate</span></div>
+      <div class="seg-pills" style="margin-bottom:14px" role="group" aria-label="Rubrik wählen">${usedCats.map(c => `<button class="pill ${c.id === S.trendCat ? 'active' : ''}" data-action="trend" data-cat="${esc(c.id)}"><span class="dot" style="background:${catColor(c.id)}"></span>${esc(c.id)}</button>`).join('')}</div>
+      <div class="chart" data-chart="trend" style="height:240px"></div>
+    </section>
+  </div>`;
+}
+
+/* ---------- Buchungen ---------- */
+function filteredTx() {
+  const f = S.list, q = f.q.trim().toLowerCase();
+  return S.tx.filter(t =>
+    (!f.month || t.date.startsWith(f.month)) &&
+    (!f.cat || t.cat === f.cat) &&
+    (!f.type || t.type === f.type) &&
+    (!q || `${t.cat} ${t.sub} ${t.note} ${money(t.amount)} ${t.amount}`.toLowerCase().includes(q))
+  ).sort(sortTx);
+}
+function viewList() {
+  const f = S.list, list = filteredTx();
+  const sumE = list.filter(t => t.type !== 'income').reduce((a, t) => a + t.amount, 0);
+  const sumI = list.filter(t => t.type === 'income').reduce((a, t) => a + t.amount, 0);
+  let html = '', lastKey = '';
+  for (const t of list.slice(0, f.limit)) {
+    const key = t.agg ? 'M' + t.date.slice(0, 7) : t.date;
+    if (key !== lastKey) {
+      const daySum = list.filter(x => (x.agg ? 'M' + x.date.slice(0, 7) : x.date) === key && x.type !== 'income').reduce((a, x) => a + x.amount, 0);
+      html += `${lastKey ? '</ul>' : ''}<div class="day-head"><span>${t.agg ? monthLabel(t.date.slice(0, 7)) + ' · Excel-Import' : fmtDate(t.date)}</span><span>${daySum ? 'CHF ' + money(daySum) : ''}</span></div><ul class="txlist">`;
+      lastKey = key;
+    }
+    html += txItem(t);
+  }
+  if (lastKey) html += '</ul>';
+  return `
+  <section class="page-head"><h1>Buchungen</h1><button class="btn primary big" data-action="add">${ICON.plus} Neue Ausgabe</button></section>
+  <div class="toolbar">
+    ${monthSelect('listMonth', f.month, true)}
+    <label class="tb tb-select">${ICON.filter}<select id="listCat" aria-label="Rubrik filtern"><option value="">Alle Rubriken</option>
+      ${[...CATS, INCOME].map(c => `<option ${c.id === f.cat ? 'selected' : ''}>${esc(c.id)}</option>`).join('')}</select></label>
+    <label class="tb tb-select">${ICON.cal}<select id="listType" aria-label="Art filtern">
+      <option value="">Ein- & Ausgaben</option><option value="expense" ${f.type === 'expense' ? 'selected' : ''}>Ausgaben</option><option value="income" ${f.type === 'income' ? 'selected' : ''}>Einnahmen</option></select></label>
+    <button class="tb has-lbl" data-action="export-list" aria-label="Als CSV exportieren">${ICON.exp}<span class="lbl">Export</span></button>
+    <span class="tb-spacer"></span>
+    <form class="search" role="search" data-form="listsearch">${ICON.search}<input name="q" value="${esc(f.q)}" placeholder="Suchen (Notiz, Kategorie, Betrag)" aria-label="Buchungen durchsuchen"></form>
+  </div>
+  <section class="card">
+    <div class="card-head"><h2>${list.length} ${list.length === 1 ? 'Buchung' : 'Buchungen'}</h2><span class="sub">Ausgaben CHF ${money(sumE)}${sumI ? ` · Einnahmen CHF ${money(sumI)}` : ''}</span></div>
+    ${html || `<div class="empty">Keine Buchungen gefunden.</div>`}
+    ${list.length > f.limit ? `<div class="empty"><button class="btn" data-action="more">Weitere ${Math.min(150, list.length - f.limit)} anzeigen</button></div>` : ''}
+  </section>`;
+}
+
+/* ================= Charts (SVG, ohne Bibliothek) ================= */
+function drawCharts() {
+  $$('.chart[data-chart]').forEach(el => {
+    const type = el.dataset.chart;
+    const w = el.clientWidth || 300, h = el.clientHeight || 200;
+    const id = 'c' + (++chartSeq);
+    el.dataset.tip = id;
+    if (type === 'line') el.innerHTML = lineChart(el, w, h, id);
+    else if (type === 'days') el.innerHTML = daysChart(el, w, h, id);
+    else if (type === 'stack') el.innerHTML = stackChart(el, w, h, id);
+    else if (type === 'io') el.innerHTML = ioChart(el, w, h, id);
+    else if (type === 'trend') el.innerHTML = trendChart(el, w, h, id);
+  });
+}
+
+function smoothPath(pts) {
+  const n = pts.length;
+  if (n < 2) return n ? `M${pts[0][0]},${pts[0][1]}` : '';
+  const dx = [], m = [], t = [];
+  for (let i = 0; i < n - 1; i++) { dx[i] = pts[i + 1][0] - pts[i][0]; m[i] = (pts[i + 1][1] - pts[i][1]) / dx[i]; }
+  t[0] = m[0]; t[n - 1] = m[n - 2];
+  for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (m[i] === 0) { t[i] = t[i + 1] = 0; continue; }
+    const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+  }
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h3 = dx[i] / 3;
+    d += ` C${(pts[i][0] + h3).toFixed(1)},${(pts[i][1] + h3 * t[i]).toFixed(1)} ${(pts[i + 1][0] - h3).toFixed(1)},${(pts[i + 1][1] - h3 * t[i + 1]).toFixed(1)} ${pts[i + 1][0].toFixed(1)},${pts[i + 1][1].toFixed(1)}`;
+  }
+  return d;
+}
+
+function niceMax(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+function yAxis(max, x0, x1, yOf) {
+  const lead = max / Math.pow(10, Math.floor(Math.log10(max)));
+  const ticks = lead === 5 || lead === 2.5 ? 5 : 4; // runde Schritte (z. B. 1k statt 1.3k)
+  let s = '';
+  for (let i = 0; i <= ticks; i++) {
+    const v = max / ticks * i, y = yOf(v);
+    s += `<line class="grid-l" x1="${x0}" x2="${x1}" y1="${y}" y2="${y}"/><text class="axis-t" x="${x0 - 6}" y="${y + 4}" text-anchor="end">${short(v)}</text>`;
+  }
+  return s;
+}
+const tipRow = (lbl, v, col) => `<div class="tr"><span>${col ? `<i class="dot" style="background:${col}"></i>` : ''}${esc(lbl)}</span><span>${v}</span></div>`;
+
+// Einnahmen / Sparbetrag – 12 Monate, Kurve im rechten Teil der Karte (wie Vorlage)
+function lineChart(el, w, h, id) {
+  const key = el.dataset.key, mk = el.dataset.mk, onPurple = el.dataset.on === 'purple';
+  const months = Array.from({ length: 12 }, (_, i) => addMonths(mk, i - 11));
+  const vals = months.map(k => key === 'inc' ? M(k).inc : M(k).inc - M(k).exp);
+  // Kurve rechts neben der grossen Zahl (wie Vorlage) – Breite der Zahl messen
+  const figW = el.parentElement.querySelector('.line-figure')?.offsetWidth || w * 0.4;
+  const x0 = Math.min(w * 0.6, Math.max(w * 0.38, figW + 24)), x1 = w + 2, top = 46, bot = h - 18;
+  let lo = Math.min(...vals, 0), hi = Math.max(...vals, 1);
+  const pad = (hi - lo) * 0.08; hi += pad; if (lo < 0) lo -= pad;
+  const X = i => x0 + (x1 - x0) * i / 11, Y = v => bot - (v - lo) / (hi - lo) * (bot - top);
+  const pts = vals.map((v, i) => [X(i), Y(v)]);
+  const stroke = onPurple ? '#fff' : 'var(--accent)';
+  const fade = onPurple ? 'rgba(255,255,255,.35)' : 'var(--line)';
+  const sel = 11;
+  tipFns[id] = i => `<b>${monthLabel(months[i])}</b>${tipRow(key === 'inc' ? 'Einnahmen' : 'Sparbetrag', 'CHF ' + money(vals[i]))}${key === 'save' && M(months[i]).inc ? tipRow('Sparquote', pct(vals[i] / M(months[i]).inc)) : ''}`;
+  const zero = lo < 0 ? `<line x1="${x0}" x2="${x1}" y1="${Y(0)}" y2="${Y(0)}" stroke="${fade}" stroke-dasharray="2 4"/>` : '';
+  const hits = months.map((_, i) => `<rect class="hit" data-i="${i}" data-x="${X(i)}" x="${X(i) - (x1 - x0) / 22}" y="0" width="${(x1 - x0) / 11}" height="${h}"/>`).join('');
+  const flagX = Math.min(w - 40, X(sel));
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${key === 'inc' ? 'Einnahmen' : 'Sparbetrag'} der letzten 12 Monate">
+    <line x1="${X(sel)}" x2="${X(sel)}" y1="${top - 6}" y2="${h}" stroke="${fade}" stroke-dasharray="3 4"/>
+    ${zero}
+    <path d="${smoothPath(pts)}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>
+    <line class="cross" x1="0" x2="0" y1="${top - 6}" y2="${h}" style="stroke:${onPurple ? '#fff' : 'var(--ink-3)'}"/>
+    <circle cx="${pts[sel][0]}" cy="${pts[sel][1]}" r="5" fill="${stroke}" stroke="${onPurple ? 'var(--accent)' : 'var(--card)'}" stroke-width="2"/>
+    ${hits}
+  </svg><span class="flag" style="left:${flagX}px;top:${Math.max(32, pts[sel][1] - 14)}px">${monthShort(months[sel])}</span>`;
+}
+
+function barSet(vals, labels, { w, h, id, color, tip, selIdx = -1, labelEvery = 1, onClick }) {
+  const left = 40, right = 6, top = 10, bot = h - 24;
+  const max = niceMax(Math.max(...vals, 1));
+  const n = vals.length, slot = (w - left - right) / n, bw = Math.max(2, Math.min(34, slot - 2));
+  const Y = v => bot - v / max * (bot - top);
+  let bars = '', lab = '', hits = '';
+  vals.forEach((v, i) => {
+    const x = left + slot * i + (slot - bw) / 2, y = Y(v), hh = bot - y;
+    if (v > 0) {
+      const r = Math.min(4, bw / 2, hh);
+      bars += `<path class="col" data-col="${i}" d="M${x},${bot} V${y + r} Q${x},${y} ${x + r},${y} H${x + bw - r} Q${x + bw},${y} ${x + bw},${y + r} V${bot} Z" style="fill:${color};${selIdx >= 0 && i !== selIdx ? 'opacity:.55' : ''}"/>`;
+    }
+    if (i % labelEvery === 0) lab += `<text class="axis-t" x="${left + slot * i + slot / 2}" y="${h - 6}" text-anchor="middle">${esc(labels[i])}</text>`;
+    hits += `<rect class="hit" data-i="${i}" ${onClick ? `data-click="${esc(onClick(i))}"` : ''} x="${left + slot * i}" y="0" width="${slot}" height="${h}"/>`;
+  });
+  tipFns[id] = tip;
+  return `<svg viewBox="0 0 ${w} ${h}">${yAxis(max, left, w - right, Y)}<line x1="${left}" x2="${w - right}" y1="${bot}" y2="${bot}" stroke="var(--ink-3)" stroke-width="1"/>${bars}${lab}${hits}</svg>`;
+}
+
+function daysChart(el, w, h, id) {
+  const mk = el.dataset.mk, m = M(mk), n = daysIn(mk);
+  const days = Array.from({ length: n }, (_, i) => `${mk}-${String(i + 1).padStart(2, '0')}`);
+  const vals = days.map(d => m.days[d] || 0);
+  return barSet(vals, days.map(d => +d.slice(8)), {
+    w, h, id, color: 'var(--accent)', labelEvery: w < 500 ? 5 : 2,
+    tip: i => `<b>${fmtDate(days[i])}</b>${tipRow('Ausgaben', 'CHF ' + money(vals[i]))}${S.tx.filter(t => t.date === days[i] && !t.agg && t.type !== 'income').slice(0, 5).map(t => tipRow(t.note || t.sub, money(t.amount), catColor(t.cat))).join('')}`,
+    onClick: i => 'day:' + days[i],
+  });
+}
+
+function trendChart(el, w, h, id) {
+  const months = []; let k = firstMonth(); const end = curMonth();
+  while (k <= end) { months.push(k); k = addMonths(k, 1); }
+  const c = S.trendCat, vals = months.map(mk => M(mk).cats[c] || 0);
+  const avg = vals.reduce((a, v) => a + v, 0) / (vals.filter((_, i) => IDX[months[i]]).length || 1);
+  const svg = barSet(vals, months.map(mk => mkM(mk) === 1 ? String(mkY(mk)) : ''), {
+    w, h, id, color: catColor(c), labelEvery: 1,
+    tip: i => `<b>${monthLabel(months[i])}</b>${tipRow(c, 'CHF ' + money(vals[i]), catColor(c))}${tipRow('Ø alle Monate', 'CHF ' + money0(avg))}`,
+    onClick: i => 'month:' + months[i],
+  });
+  // Ø-Linie ergänzen
+  const max = niceMax(Math.max(...vals, 1)), bot = h - 24, top = 10, y = bot - avg / max * (bot - top);
+  return svg.replace('</svg>', `<line x1="40" x2="${w - 6}" y1="${y}" y2="${y}" stroke="var(--ink)" stroke-dasharray="4 4" stroke-width="1"/><text class="axis-t" x="46" y="${y - 6}" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:4px">Ø ${money0(avg)}</text></svg>`);
+}
+
+function stackChart(el, w, h, id) {
+  const y = +el.dataset.y, st = yearStats(y);
+  const left = 44, right = 6, top = 10, bot = h - 26;
+  const totals = st.months.map(k => M(k).exp);
+  const max = niceMax(Math.max(...totals, 1));
+  const slot = (w - left - right) / 12, bw = Math.min(48, slot * 0.62);
+  const Y = v => bot - v / max * (bot - top);
+  let segs = '', lab = '', hits = '';
+  st.months.forEach((k, i) => {
+    const m = M(k), x = left + slot * i + (slot - bw) / 2;
+    let acc = 0;
+    const parts = CATS.map(c => [c.id, m.cats[c.id] || 0]).filter(p => p[1] > 0);
+    parts.forEach(([cid, v], j) => {
+      const y0 = Y(acc), y1 = Y(acc + v); acc += v;
+      const isTop = j === parts.length - 1, hh = Math.max(0, y0 - y1 - (isTop ? 0 : 2));
+      if (hh <= 0) return;
+      const r = isTop ? Math.min(4, hh, bw / 2) : 0, yy = y1;
+      segs += isTop
+        ? `<path d="M${x},${yy + hh} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${yy + hh} Z" style="fill:${catColor(cid)}"/>`
+        : `<rect x="${x}" y="${yy}" width="${bw}" height="${hh}" style="fill:${catColor(cid)}"/>`;
+    });
+    if (m.exp) lab += `<text class="axis-t" x="${x + bw / 2}" y="${Y(m.exp) - 6}" text-anchor="middle" style="fill:var(--ink-2)">${short(m.exp)}</text>`;
+    lab += `<text class="axis-t" x="${x + bw / 2}" y="${h - 8}" text-anchor="middle">${MS[i]}</text>`;
+    hits += `<rect class="hit" data-i="${i}" data-click="month:${k}" x="${left + slot * i}" y="0" width="${slot}" height="${h}"/>`;
+  });
+  tipFns[id] = i => {
+    const k = st.months[i], m = M(k);
+    const parts = CATS.map(c => [c.id, m.cats[c.id] || 0]).filter(p => p[1] > 0).sort((a, b) => b[1] - a[1]);
+    return `<b>${monthLabel(k)}</b>${parts.map(([c, v]) => tipRow(c, money0(v), catColor(c))).join('')}${tipRow('Total', 'CHF ' + money(m.exp))}`;
+  };
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Gestapelte Monatsausgaben ${y} nach Rubrik">${yAxis(max, left, w - right, Y)}${segs}${lab}${hits}</svg>`;
+}
+
+function ioChart(el, w, h, id) {
+  const y = +el.dataset.y, st = yearStats(y);
+  const lim = y === mkY(curMonth()) ? mkM(curMonth()) : 12;
+  const ms = st.months.slice(0, lim);
+  const inc = ms.map(k => M(k).inc), exp = ms.map(k => M(k).exp);
+  const left = 44, right = 10, top = 12, bot = h - 26;
+  const max = niceMax(Math.max(...inc, ...exp, 1));
+  const X = i => left + (w - left - right) * (ms.length < 2 ? 0.5 : i / (ms.length - 1)), Y = v => bot - v / max * (bot - top);
+  const line = (vals, col) => `<path d="${smoothPath(vals.map((v, i) => [X(i), Y(v)]))}" fill="none" style="stroke:${col}" stroke-width="2" stroke-linecap="round"/>` +
+    vals.map((v, i) => `<circle cx="${X(i)}" cy="${Y(v)}" r="3" style="fill:${col}" stroke="var(--card)" stroke-width="1.5"/>`).join('');
+  let lab = '';
+  ms.forEach((k, i) => { if (ms.length <= 6 || i % 2 === 0) lab += `<text class="axis-t" x="${X(i)}" y="${h - 8}" text-anchor="middle">${MS[i]}</text>`; });
+  const slot = (w - left - right) / Math.max(1, ms.length - 1);
+  const hits = ms.map((k, i) => `<rect class="hit" data-i="${i}" data-x="${X(i)}" data-click="month:${k}" x="${X(i) - slot / 2}" y="0" width="${slot}" height="${h}"/>`).join('');
+  tipFns[id] = i => `<b>${monthLabel(ms[i])}</b>${tipRow('Einnahmen', money0(inc[i]), 'var(--c1)')}${tipRow('Ausgaben', money0(exp[i]), 'var(--c2)')}${tipRow('Sparbetrag', money0(inc[i] - exp[i]))}`;
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Einnahmen und Ausgaben ${y}">${yAxis(max, left, w - right, Y)}
+    <line class="cross" x1="0" x2="0" y1="${top}" y2="${bot}"/>${line(inc, 'var(--c1)')}${line(exp, 'var(--c2)')}${lab}${hits}</svg>`;
+}
+
+/* Tooltip-Steuerung (Maus + Touch) */
+const tipEl = () => $('#tip');
+function showTip(e, html) {
+  const t = tipEl(); t.innerHTML = html; t.hidden = false;
+  const r = t.getBoundingClientRect(), pad = 14;
+  let x = e.clientX + pad, y = e.clientY - r.height - pad;
+  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - pad;
+  if (x < 8) x = 8;
+  if (y < 8) y = e.clientY + pad;
+  t.style.left = x + 'px'; t.style.top = y + 'px';
+}
+function hideTip() { tipEl().hidden = true; $$('.chart.hovering').forEach(c => c.classList.remove('hovering')); }
+function onChartPointer(e) {
+  const hit = e.target.closest?.('.hit');
+  const chart = hit?.closest('.chart');
+  if (!hit || !chart) { hideTip(); return; }
+  const fn = tipFns[chart.dataset.tip]; if (!fn) return;
+  const i = +hit.dataset.i;
+  const cross = chart.querySelector('.cross');
+  if (cross && hit.dataset.x) { cross.setAttribute('x1', hit.dataset.x); cross.setAttribute('x2', hit.dataset.x); chart.classList.add('hovering'); }
+  showTip(e, fn(i));
+}
+
+/* ================= Erfassen / Bearbeiten ================= */
+const ED = { id: null, type: 'expense', cat: null, sub: null };
+
+function openEntry(t = null) {
+  if (!data) return;
+  const dlg = $('#entryDlg');
+  ED.id = t?.id || null;
+  ED.type = t?.type || 'expense';
+  ED.cat = t?.cat || null;
+  ED.sub = t?.sub || null;
+  ED.orig = t || null;
+  $('#amt').value = t ? String(t.amount.toFixed(2)) : '';
+  $('#date').value = t?.date || (S.month === curMonth() ? todayStr() : `${S.month}-01`);
+  $('#note').value = t?.note || '';
+  $('#delBtn').hidden = !t;
+  $('#amtErr').hidden = true; $('#subErr').hidden = true;
+  renderEntry();
+  dlg.showModal();
+  if (!t) $('#amt').focus(); // synchron, damit iOS die Tastatur öffnet
+  else $('#entryDlg .sheet-head button').focus();
+}
+function renderEntry() {
+  const inc = ED.type === 'income';
+  $('#entryTitle').textContent = ED.id ? 'Buchung bearbeiten' : inc ? 'Neue Einnahme' : 'Neue Ausgabe';
+  $$('#entryDlg .seg button').forEach(b => b.setAttribute('aria-selected', b.dataset.type === ED.type));
+  $('#catBlock').hidden = inc;
+  $('#quickBlock').hidden = inc || !!ED.id;
+  if (inc) ED.cat = INCOME.id;
+  // Häufig verwendete Kategorien (letzte 120 Tage)
+  const since = new Date(Date.now() - 120 * 864e5).toLocaleDateString('sv-SE');
+  const cnt = {};
+  S.tx.forEach(t => { if (!t.agg && t.type === 'expense' && t.date >= since) cnt[t.cat + '|' + t.sub] = (cnt[t.cat + '|' + t.sub] || 0) + 1; });
+  let quick = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(e => e[0]).slice(0, 6);
+  for (const d of DEFAULT_QUICK) if (quick.length < 6 && !quick.includes(d)) quick.push(d);
+  $('#quickChips').innerHTML = quick.map(k => {
+    const [c, s] = k.split('|');
+    return `<button type="button" class="chip-btn" data-quick="${esc(k)}" aria-pressed="${ED.cat === c && ED.sub === s}"><span aria-hidden="true">${catOf(c).icon}</span>${esc(s)}</button>`;
+  }).join('');
+  $('#catGrid').innerHTML = CATS.map(c => `<button type="button" class="cat-btn" data-cat="${esc(c.id)}" aria-pressed="${ED.cat === c.id}"><span class="em" aria-hidden="true">${c.icon}</span>${esc(c.id)}</button>`).join('');
+  const subs = ED.cat ? subsFor(ED.cat) : [];
+  $('#subLabel').textContent = inc ? 'Kategorie' : ED.cat ? `Unterkategorie · ${ED.cat}` : 'Unterkategorie';
+  $('#subChips').innerHTML = ED.cat
+    ? subs.map(s => `<button type="button" class="chip-btn" data-sub="${esc(s)}" aria-pressed="${ED.sub === s}">${esc(s)}</button>`).join('') + `<button type="button" class="chip-btn" data-newsub>${ICON.plus.replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:2"')} Eigene</button>`
+    : '<span class="faint" style="font-size:14px;margin-left:4px">Zuerst eine Rubrik wählen – oder oben einen häufigen Eintrag antippen.</span>';
+}
+function parseAmount(s) {
+  const clean = String(s).replace(/[’'\s]/g, '').replace(/,/g, '.');
+  if (!clean) return NaN;
+  if (!/^[0-9.+]+$/.test(clean)) return NaN;
+  const parts = clean.split('+').filter(Boolean).map(Number);
+  if (parts.some(isNaN)) return NaN;
+  return r2(parts.reduce((a, v) => a + v, 0));
+}
+function saveEntry(e) {
+  e.preventDefault();
+  const amount = parseAmount($('#amt').value);
+  const okAmt = amount > 0, okSub = !!(ED.cat && ED.sub);
+  $('#amtErr').hidden = okAmt; $('#subErr').hidden = okSub;
+  if (!okAmt) { $('#amt').focus(); return; }
+  if (!okSub) return;
+  const date = $('#date').value || todayStr();
+  const o = ED.orig || {};
+  const t = normTx({ ...o, id: ED.id || uid(), date, type: ED.type, cat: ED.cat, sub: ED.sub, amount, note: $('#note').value.trim(), ts: o.ts || Date.now(), agg: ED.orig ? !!o.agg : false });
+  $('#entryDlg').close();
+  if (!ED.orig && date.slice(0, 7) !== S.month && S.view === 'home') S.month = date.slice(0, 7);
+  upsertTx(t);
+  toast(`${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.sub}`, ED.orig ? null : () => removeTx([t.id]));
+}
+function deleteEntry() {
+  const t = ED.orig; if (!t) return;
+  $('#entryDlg').close();
+  removeTx([t.id]);
+  // Gelöschte IDs bleiben gelöscht (auch auf anderen Geräten) – Wiederherstellen mit neuer ID
+  toast('Buchung gelöscht', () => upsertTx({ ...t, id: uid() }));
+}
+
+/* ================= Einstellungen ================= */
+function openSettings() {
+  if (!data) { openCloudDlg(); return; }
+  const b = budgets(), def = defaultBudgets();
+  const custom = !!S.settings.budgets;
+  $('#settingsBody').innerHTML = `
+    <div class="set-sec"><h3>Profil</h3>
+      <label class="field"><span>Vorname (für die Begrüssung)</span><input id="setName" value="${esc(S.settings.name)}" autocomplete="given-name"></label>
+    </div>
+    <div class="set-sec" id="setData">${dataSection()}</div>
+    <div class="set-sec"><h3>Monatsbudget pro Rubrik</h3>
+      <p>${custom ? 'Eigene Werte.' : 'Automatisch: Ø der letzten 12 Monate, auf 10 aufgerundet.'} Total: <b id="budTotal">CHF ${money0(Object.values(b).reduce((a, v) => a + (+v || 0), 0))}</b></p>
+      <div class="budget-grid">${CATS.map(c => `<label><span><i class="dot" style="background:${catColor(c.id)}"></i>${esc(c.id)}</span><input inputmode="decimal" data-bud="${esc(c.id)}" value="${b[c.id] ?? 0}" placeholder="${def[c.id]}"></label>`).join('')}</div>
+      <div class="btn-row" style="margin-top:12px"><button class="btn small primary" data-set="save-budgets">Budgets speichern</button><button class="btn small" data-set="auto-budgets">Automatisch (Ø 12 Monate)</button></div>
+    </div>
+    <div class="set-sec"><h3>Gefahrenzone</h3>
+      <p>Entfernt die Excel-Monatssummen auf allen verbundenen Geräten (wie eine Löschung).</p>
+      <div class="btn-row"><button class="btn small ghost danger" data-set="wipe-agg">Excel-Monatssummen entfernen</button></div>
+    </div>
+    <p class="faint" style="font-size:13px;margin:0">Cashflow ${APP_VERSION} · ${MODE === 'dir' ? 'Ordner-Modus (PC)' : 'Geräte-Modus'} · offline-fähig</p>`;
+  $('#settingsDlg').showModal();
+}
+
+function onSettingsAction(act) {
+  if (act === 'cloud') openCloudDlg();
+  else if (act === 'dir') { $('#settingsDlg').close(); connectDir(); }
+  else if (act === 'backup') backup();
+  else if (act === 'share') shareFile();
+  else if (act === 'load') $('#fileInput').click();
+  else if (act === 'csv') exportCSV(S.tx, `cashflow-alle-${todayStr()}.csv`);
+  else if (act === 'save-budgets') {
+    const nb = {};
+    $$('[data-bud]').forEach(i => { const v = parseAmount(i.value); nb[i.dataset.bud] = isNaN(v) ? 0 : v; });
+    S.settings.budgets = nb; touchSettings(); openSettings(); toast('Budgets gespeichert');
+  } else if (act === 'auto-budgets') {
+    S.settings.budgets = null; touchSettings(); openSettings(); toast('Budgets automatisch berechnet');
+  } else if (act === 'wipe-agg') {
+    const ids = S.tx.filter(t => t.agg).map(t => t.id);
+    if (!ids.length || !confirm(`${ids.length} Excel-Monatssummen entfernen? Einzeln erfasste Buchungen bleiben erhalten. Vorher ein Backup herunterladen.`)) return;
+    removeTx(ids); openSettings(); toast(`${ids.length} Monatssummen entfernt`);
+  }
+}
+
+/* ================= CSV-Export ================= */
+function exportCSV(list, name) {
+  const q = s => `"${String(s ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Datum', 'Art', 'Rubrik', 'Unterkategorie', 'Betrag', 'Notiz', 'Monatssumme'].join(';')];
+  [...list].sort((a, b) => a.date.localeCompare(b.date)).forEach(t => rows.push([t.date, t.type === 'income' ? 'Einnahme' : 'Ausgabe', q(t.cat), q(t.sub), t.amount.toFixed(2), q(t.note), t.agg ? 'ja' : ''].join(';')));
+  downloadFile(new File(['﻿' + rows.join('\r\n')], name, { type: 'text/csv;charset=utf-8' }));
+}
+
+/* ================= Toast ================= */
+let toastTimer;
+function toast(msg, undo) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button">Rückgängig</button>' : ''}`;
+  t.hidden = false;
+  if (undo) t.querySelector('button').onclick = () => { t.hidden = true; undo(); };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, undo ? 6000 : 3000);
+}
+
+/* ================= Events ================= */
+function bindEvents() {
+  document.addEventListener('click', e => {
+    const nav = e.target.closest('[data-nav]');
+    if (nav) { if (data) setView(nav.dataset.nav); return; }
+    if (e.target.closest('[data-start]')) { start.fn?.(); return; }
+    if (e.target.closest('[data-banner]')) { bannerFn?.(); return; }
+    const hit = e.target.closest('.hit[data-click]');
+    if (hit) {
+      const [kind, val] = hit.dataset.click.split(/:(.*)/);
+      hideTip();
+      if (kind === 'month') setView('home', { month: val, open: new Set() });
+      if (kind === 'day') setView('buchungen', { list: { ...S.list, month: val.slice(0, 7), q: '', cat: '', type: '', limit: 150 } });
+      return;
+    }
+    const a = e.target.closest('[data-action]');
+    if (a) {
+      const act = a.dataset.action;
+      if (act === 'add') openEntry();
+      else if (act === 'settings') openSettings();
+      else if (act === 'edit') { const t = S.tx.find(x => x.id === a.dataset.id); if (t) openEntry(t); }
+      else if (act === 'toggle') { const c = a.dataset.cat; S.open.has(c) ? S.open.delete(c) : S.open.add(c); if (!S.open.size) S.open.add('__none'); render(); }
+      else if (act === 'month') { S.month = addMonths(S.month, +a.dataset.d); S.open = new Set(); render(); }
+      else if (act === 'year') { S.year = +a.dataset.y; render(); }
+      else if (act === 'trend') { S.trendCat = a.dataset.cat; render(); }
+      else if (act === 'more') { S.list.limit += 150; render(); }
+      else if (act === 'export-month') exportCSV(S.tx.filter(t => t.date.startsWith(S.month)), `cashflow-${S.month}.csv`);
+      else if (act === 'export-year') exportCSV(S.tx.filter(t => t.date.startsWith(String(S.year))), `cashflow-${S.year}.csv`);
+      else if (act === 'export-list') exportCSV(filteredTx(), `cashflow-buchungen-${todayStr()}.csv`);
+      return;
+    }
+    const set = e.target.closest('[data-set]');
+    if (set) { onSettingsAction(set.dataset.set); return; }
+    if (e.target.closest('[data-close]')) { e.target.closest('dialog').close(); return; }
+    // Klick auf Backdrop schliesst Dialog
+    if (e.target.tagName === 'DIALOG') {
+      const r = e.target.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close();
+    }
+  });
+
+  // Kopfzeile: Datei laden / Sichern bzw. Abgleichen / Backup
+  $('#btnExport').onclick = backup;
+  $('#btnLoad').onclick = () => $('#fileInput').click();
+  $('#btnSync').onclick = () => cloudOn() ? cloudSync() : shareFile();
+  $('#cloudForm').addEventListener('submit', connectCloud);
+  $('#cCancel').onclick = () => $('#cloudDlg').close();
+  $('#cOff').onclick = disconnectCloud;
+
+  document.addEventListener('change', e => {
+    const id = e.target.id;
+    if (id === 'monthSel') { S.month = e.target.value; S.open = new Set(); render(); }
+    if (id === 'listMonth') { S.list.month = e.target.value; S.list.limit = 150; render(); }
+    if (id === 'listCat') { S.list.cat = e.target.value; S.list.limit = 150; render(); }
+    if (id === 'listType') { S.list.type = e.target.value; S.list.limit = 150; render(); }
+    if (id === 'setName') { S.settings.name = e.target.value.trim(); touchSettings(); }
+    if (id === 'fileInput') { const f = e.target.files[0]; e.target.value = ''; if (f) importFile(f); }
+  });
+  document.addEventListener('input', e => {
+    if (e.target.dataset.bud !== undefined) {
+      const sum = $$('[data-bud]').reduce((a, i) => a + (parseAmount(i.value) || 0), 0);
+      $('#budTotal').textContent = 'CHF ' + money0(sum);
+    }
+  });
+  document.addEventListener('submit', e => {
+    const f = e.target.dataset.form;
+    if (f === 'search' || f === 'listsearch') {
+      e.preventDefault();
+      const q = e.target.q.value;
+      setView('buchungen', { list: { ...S.list, q, month: f === 'search' ? '' : S.list.month, limit: 150 } });
+      setTimeout(() => { const i = $('[data-form="listsearch"] input'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0);
+    }
+  });
+
+  // Erfassen-Dialog
+  $('#entryForm').addEventListener('submit', saveEntry);
+  $('#delBtn').addEventListener('click', deleteEntry);
+  $('#entryDlg').addEventListener('click', e => {
+    const tb = e.target.closest('[data-type]');
+    if (tb) { if (ED.type !== tb.dataset.type) { ED.type = tb.dataset.type; ED.cat = ED.type === 'income' ? INCOME.id : null; ED.sub = null; } renderEntry(); return; }
+    const q = e.target.closest('[data-quick]');
+    if (q) {
+      [ED.cat, ED.sub] = q.dataset.quick.split('|'); renderEntry(); $('#subErr').hidden = true;
+      if (parseAmount($('#amt').value) > 0) $('#entryForm').requestSubmit(); // Betrag + Schnellwahl = sofort speichern
+      return;
+    }
+    const c = e.target.closest('[data-cat]');
+    if (c && c.closest('#catGrid')) { ED.cat = c.dataset.cat; ED.sub = null; const subs = subsFor(ED.cat); if (subs.length === 1) ED.sub = subs[0]; renderEntry(); return; }
+    const s = e.target.closest('[data-sub]');
+    if (s) { ED.sub = s.dataset.sub; renderEntry(); $('#subErr').hidden = true; return; }
+    if (e.target.closest('[data-newsub]')) {
+      const name = (prompt(`Neue Unterkategorie für «${ED.cat}»:`) || '').trim().slice(0, 40);
+      if (!name) return;
+      const cs = S.settings.customSubs ||= {};
+      if (!(cs[ED.cat] ||= []).includes(name)) { cs[ED.cat].push(name); data.stand.settings = stamp(); save(); }
+      ED.sub = name; renderEntry();
+    }
+  });
+  $('#amt').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#entryForm').requestSubmit(); } });
+
+  // Tooltips
+  document.addEventListener('pointermove', onChartPointer, { passive: true });
+  document.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') onChartPointer(e); }, { passive: true });
+  window.addEventListener('scroll', hideTip, { passive: true });
+
+  // Neu zeichnen bei Grössenänderung
+  let rz, lastW = innerWidth;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 20) { lastW = innerWidth; drawCharts(); } }, 150); });
+
+  // Kurzbefehl: "n" = neue Ausgabe
+  document.addEventListener('keydown', e => {
+    if (e.key === 'n' && data && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]') && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); openEntry(); }
+  });
+
+  // Abgleich: jede Minute, wenn wieder online und wenn die App wieder sichtbar wird
+  setInterval(() => { if (document.visibilityState === 'visible' && data) cloudSync(); }, 60000);
+  addEventListener('online', () => { if (data) cloudSync(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !data) return;
+    if (MODE === 'dir' && dir) syncDir().then(() => cloudSync()); else { showLocalState(); cloudSync(); }
+  });
+}
+
+/* ================= Start ================= */
+async function boot() {
+  let cached = null;
+  try {
+    cached = await idb.get('data');
+    meta = { ...meta, ...(await idb.get('meta') || {}) };
+    if (!cached) {   // Übernahme aus Version 1.0 (Buchungen einzeln gespeichert)
+      const old = await idb.legacy();
+      if (old.length) { cached = check({ transactions: old, settings: await idb.get('settings') || {} }); meta.changes = old.filter(t => !t.agg).length || 1; await idb.set('data', cached); await idb.set('meta', meta); }
+    }
+  } catch (e) {}
+  if (MODE === 'dir') {
+    start = {
+      text: `Cashflow liest und speichert direkt in <b>${MAIN}</b>. Wähle einmal den OneDrive-Ordner <b>${FOLDER}</b> – danach wird jede Änderung automatisch gespeichert und Exporte vom Handy werden übernommen.`,
+      label: `Ordner ${FOLDER} wählen →`, fn: connectDir,
+      steps: `<li>Am Handy: «Sichern» (Pfeil nach oben) schickt Änderungen als Datei in den OneDrive-Ordner – der PC übernimmt sie beim nächsten Öffnen.</li><li><b>Oder:</b> «Mit automatischem Abgleich verbinden» – dann gleichen sich Handy und PC selbständig ab.</li>`,
+    };
+    try {
+      const h = await idb.get('dir');
+      if (h) {
+        if (await h.queryPermission({ mode: 'readwrite' }) === 'granted') { dir = h; if (cached) useData(check(cached)); await syncDir(true); return; }
+        const go = async () => { if (await h.requestPermission({ mode: 'readwrite' }) === 'granted') { dir = h; await syncDir(true); } };
+        start.label = `Weiter mit Ordner ${h.name} →`; start.fn = () => go().catch(connectDir);
+      }
+    } catch (e) {}
+    // ohne Ordner-Freigabe: mit dem letzten Stand dieses Browsers starten
+    if (cached) { show(check(cached)); showLocalState(); } else render();
+    cloudSync();
+  } else {
+    start = {
+      text: `Lade einmal die Datei <b>${MAIN}</b> aus dem OneDrive-Ordner ${FOLDER}. Die Daten bleiben danach auf diesem Gerät gespeichert – auch offline.`,
+      label: `${MAIN} laden →`, fn: () => $('#fileInput').click(),
+      steps: `<li><b>Empfohlen:</b> «Mit automatischem Abgleich verbinden» – dann gleichen sich Handy und PC selbständig ab.</li><li>Ohne Abgleich: «Sichern» (Pfeil nach oben) schickt Änderungen als Datei in den OneDrive-Ordner, «Datei laden» (Pfeil nach unten) holt den neuesten Stand.</li>`,
+    };
+    if (cached) { show(check(cached)); showLocalState(); cloudSync(); return; }
+    render(); refreshChrome();
+    if (cloudOn()) { cloudSync(); return; }
+    if (location.hostname === 'localhost') { try { const r = await fetch('data/' + MAIN, { cache: 'no-store' }); if (r.ok) await importFile(new File([await r.text()], MAIN)); } catch (e) {} }
+  }
+}
+
+(async function init() {
+  bindEvents();
+  try { await boot(); }
+  catch (err) { $('#view').innerHTML = `<div class="card" style="margin-top:30px"><h2>Start fehlgeschlagen</h2><p class="muted">${esc(err.message || err)}</p><p class="muted">Im privaten Modus kann der Browser den Gerätespeicher blockieren.</p></div>`; }
+  if (data && location.hash === '#neu') { history.replaceState(null, '', location.pathname); openEntry(); }
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

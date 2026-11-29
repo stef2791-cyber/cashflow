@@ -1,0 +1,7 @@
+# Persönliche Finanzdaten und lokale Werkzeuge nie ins öffentliche Repo
+data/
+tools/
+*.json
+!manifest.webmanifest
+*.xlsx
+node_modules/
