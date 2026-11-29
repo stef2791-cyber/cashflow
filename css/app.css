@@ -600,3 +600,13 @@ textarea.ef-box { resize: vertical; font: inherit; font-size: 16px; line-height:
   .line-figure .hero { font-size: 36px; }
   .delta { margin-top: 6px; font-size: 15px; }
 }
+
+/* ---------- Budget-Ring: Verfügbar · Budget · Ø Jahr ---------- */
+.gauge-center .of { font-size: 14px; color: var(--ink-3); margin-top: 2px; }
+.gstats { grid-template-columns: repeat(2, 1fr); }
+.gstats em { display: block; font-style: normal; font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
+/* Zahl in der Ringmitte wächst und schrumpft mit dem Ring */
+.gauge { container-type: inline-size; }
+.gauge-center .hero, .home-grid .gauge-center .hero { font-size: clamp(24px, 13.5cqw, 64px); }
+.gauge-center .lbl, .home-grid .gauge-center .lbl { font-size: clamp(12px, 5.6cqw, 19px); margin-top: 2px; }
+.gauge-center .of { font-size: clamp(11px, 4.6cqw, 15px); }

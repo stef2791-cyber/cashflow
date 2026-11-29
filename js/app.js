@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -550,10 +550,21 @@ function viewHome() {
   const avail = B - m.exp;
   const today = isCur ? (m.days[todayStr()] || 0) : 0;
   const daysLeft = isCur ? dim - day + 1 : 0;
-  const stats = isCur
-    ? [['Heute', 'CHF ' + money0(today)], ['Pro Tag frei', avail > 0 ? 'CHF ' + money0(avail / daysLeft) : '–'], ['Vom Budget', B ? nf0.format(m.exp / B * 100) + ' %' : '–']]
-    : [['Ausgegeben', 'CHF ' + money0(m.exp)], ['Ø pro Tag', 'CHF ' + money0(m.exp / dim)], ['Vom Budget', B ? nf0.format(m.exp / B * 100) + ' %' : '–']];
-  const legend = [[m.exp > 0, 'var(--hot)', 'Ausgegeben'], [forecast > m.exp, 'var(--sun)', 'Hochrechnung'], [B > Math.max(m.exp, forecast), 'var(--accent)', 'Puffer']]
+  // Ø Ausgaben pro Monat im Jahr (kumuliert bis Vormonat, wenn der Monat noch läuft)
+  const yy = mkY(mk), lastM = isCur ? mkM(mk) - 1 : mkM(mk);
+  let ytd = Array.from({ length: Math.max(lastM, 0) }, (_, i) => `${yy}-${String(i + 1).padStart(2, '0')}`).filter(k => IDX[k]);
+  if (!ytd.length) ytd = [mk];
+  const avgYear = ytd.reduce((s, k) => s + M(k).exp, 0) / ytd.length;
+  const avgRange = ytd.length > 1 ? `${MS[mkM(ytd[0]) - 1]}–${MS[mkM(ytd[ytd.length - 1]) - 1]}` : MS[mkM(ytd[0]) - 1];
+  const avgLabel = `Ø ${yy}`;
+  const stats = [
+    ['Zur Verfügung', 'CHF ' + money0(B), 'Budget ' + MN[mkM(mk) - 1]],
+    [avgLabel + ' pro Monat', 'CHF ' + money0(avgYear), avgRange + ' kumuliert'],
+    ...(isCur
+      ? [['Heute', 'CHF ' + money0(today), ''], ['Pro Tag frei', avail > 0 ? 'CHF ' + money0(avail / daysLeft) : '–', `noch ${daysLeft} Tag${daysLeft > 1 ? 'e' : ''}`]]
+      : [['Ausgegeben', 'CHF ' + money0(m.exp), B ? nf0.format(m.exp / B * 100) + ' % vom Budget' : ''], ['Ø pro Tag', 'CHF ' + money0(m.exp / dim), '']]),
+  ];
+  const legend = [[m.exp > 0, 'var(--hot)', 'Ausgegeben'], [B > m.exp, 'var(--accent)', 'Verfügbar'], [avgYear > 0, 'var(--sun)', avgLabel + ' / Monat']]
     .filter(x => x[0]).map(([, col, lbl]) => `<span><i class="dot" style="background:${col}"></i>${lbl}</span>`).join('');
 
   // Einnahmen (Vergleich mit dem Ø der 11 Vormonate)
@@ -612,13 +623,14 @@ function viewHome() {
     <section class="card c-gauge" aria-labelledby="h-gauge">
       <div class="card-head mob-only"><h2 id="h-gauge">Budget ${MN[mkM(mk) - 1]}</h2><button class="link-pill" data-action="settings">Anpassen</button></div>
       <div class="gauge-wrap">
-        <div class="gauge">${gaugeSVG(m.exp, forecast, B)}
+        <div class="gauge">${gaugeSVG(m.exp, B, avgYear, avgLabel)}
           <div class="gauge-center"><div class="hero"><span class="cur-faint">CHF</span>${money0(Math.abs(avail))}</div>
-          <div class="lbl ${avail < 0 ? 'neg' : ''}">${avail < 0 ? 'über Budget' : 'Verfügbar'}</div></div>
+          <div class="lbl ${avail < 0 ? 'neg' : ''}">${avail < 0 ? 'über Budget' : 'noch verfügbar'}</div>
+          <div class="of">von CHF ${money0(B)}</div></div>
         </div>
         ${legend ? `<div class="legend">${legend}</div>` : ''}
-        <div class="gstats">${stats.map(([l, v]) => `<div><small>${l}</small><b>${v}</b></div>`).join('')}</div>
-        <p class="gauge-note">${forecast > m.exp ? `Hochrechnung bis Monatsende: CHF ${money0(forecast)} · ` : ''}Budget CHF ${money0(B)} <button class="linkbtn desk-only" data-action="settings">anpassen</button></p>
+        <div class="gstats">${stats.map(([l, v, s]) => `<div><small>${l}</small><b>${v}</b>${s ? `<em>${s}</em>` : ''}</div>`).join('')}</div>
+        <p class="gauge-note">${forecast > m.exp ? `Hochrechnung bis Monatsende: CHF ${money0(forecast)} · ` : ''}<button class="linkbtn" data-action="settings">Budget anpassen</button></p>
       </div>
     </section>
 
@@ -682,35 +694,34 @@ function txItem(t, withDate = true) {
 }
 
 /* ---------- Gauge ---------- */
-function gaugeSVG(spent, forecast, budget) {
+function gaugeSVG(spent, budget, avg, avgLabel) {
   const W = 300, H = 250, cx = 150, cy = 140, r = 118, sw = 22, SWEEP = 130;
   const capDeg = (sw / 2) / r * 180 / Math.PI, gap = capDeg * 2 + 5;
-  const p = a => [cx + r * Math.sin(a * Math.PI / 180), cy - r * Math.cos(a * Math.PI / 180)];
+  const pt = (a, rr) => [cx + rr * Math.sin(a * Math.PI / 180), cy - rr * Math.cos(a * Math.PI / 180)];
   const arc = (a0, a1, rr = r) => {
-    const q = a => [cx + rr * Math.sin(a * Math.PI / 180), cy - rr * Math.cos(a * Math.PI / 180)];
-    const [x0, y0] = q(a0), [x1, y1] = q(a1);
+    const [x0, y0] = pt(a0, rr), [x1, y1] = pt(a1, rr);
     return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${rr} ${rr} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
   };
-  const fr = Math.max(0, forecast - spent);
-  const buf = Math.max(0, budget - Math.max(spent, forecast));
-  const segs = [[spent, 'var(--hot)', 'Ausgegeben'], [fr, 'var(--sun)', 'Hochrechnung'], [buf, 'var(--accent)', 'Puffer']].filter(s => s[0] > 0.004);
-  const total = segs.reduce((a, s) => a + s[0], 0);
+  // Ringlänge = grösster Wert von Budget, Ausgaben und Ø (damit die Ø-Markierung immer sichtbar ist)
+  const scale = Math.max(budget, spent, avg, 1);
+  const ang = v => -SWEEP + Math.min(v, scale) / scale * 2 * SWEEP;
+  const seg = (a0, a1, col, title) => a1 - a0 > 0.3 ? `<path d="${arc(a0, a1)}" fill="none" style="stroke:${col}" stroke-width="${sw}" stroke-linecap="round"><title>${title}</title></path>` : '';
   let out = `<path d="${arc(-SWEEP + 6, SWEEP - 6, r - 30)}" fill="none" stroke="var(--line)" stroke-width="1.5"/>`;
-  if (!total) {
-    out += `<path d="${arc(-SWEEP, SWEEP)}" fill="none" stroke="var(--pill)" stroke-width="${sw}" stroke-linecap="round"/>`;
-  } else {
-    const avail = 2 * SWEEP - gap * (segs.length - 1);
-    let a = -SWEEP;
-    const id = 'g' + (++chartSeq);
-    segs.forEach(([v, col, lbl], i) => {
-      const span = Math.max(0.5, v / total * avail);
-      const a1 = Math.min(SWEEP, a + span);
-      out += `<path d="${arc(a, a1)}" fill="none" style="stroke:${col}" stroke-width="${sw}" stroke-linecap="round"><title>${lbl}: CHF ${money0(v)}</title></path>`;
-      a = a1 + gap;
-    });
+  out += `<path d="${arc(-SWEEP, SWEEP)}" fill="none" stroke="var(--pill)" stroke-width="${sw}" stroke-linecap="round"/>`;
+  if (spent > 0) out += seg(-SWEEP, ang(spent), 'var(--hot)', `Ausgegeben: CHF ${money0(spent)}`);
+  if (budget > spent) out += seg(spent > 0 ? ang(spent) + gap : -SWEEP, ang(budget), 'var(--accent)', `Noch verfügbar: CHF ${money0(budget - spent)}`);
+  // Budget-Grenze, wenn der Ring darüber hinausgeht
+  if (budget > 0 && scale > budget) {
+    const [x0, y0] = pt(ang(budget), r - sw / 2 - 4), [x1, y1] = pt(ang(budget), r + sw / 2 + 4);
+    out += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"><title>Budget: CHF ${money0(budget)}</title></line>`;
   }
-  void p;
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ausgegeben CHF ${money0(spent)} von Budget CHF ${money0(budget)}">${out}</svg>`;
+  // Markierung Ø Ausgaben
+  if (avg > 0) {
+    const aa = ang(avg), [x0, y0] = pt(aa, r - sw / 2 - 9), [x1, y1] = pt(aa, r + sw / 2 + 9);
+    out += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--card)" stroke-width="10" stroke-linecap="round"/>`
+      + `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--sun)" stroke-width="6" stroke-linecap="round"><title>${avgLabel}: CHF ${money0(avg)} pro Monat</title></line>`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ausgegeben CHF ${money0(spent)} von Budget CHF ${money0(budget)}, ${avgLabel} CHF ${money0(avg)} pro Monat">${out}</svg>`;
 }
 
 /* ---------- Analyse ---------- */
