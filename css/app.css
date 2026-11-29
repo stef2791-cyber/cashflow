@@ -610,3 +610,7 @@ textarea.ef-box { resize: vertical; font: inherit; font-size: 16px; line-height:
 .gauge-center .hero, .home-grid .gauge-center .hero { font-size: clamp(24px, 13.5cqw, 64px); }
 .gauge-center .lbl, .home-grid .gauge-center .lbl { font-size: clamp(12px, 5.6cqw, 19px); margin-top: 2px; }
 .gauge-center .of { font-size: clamp(11px, 4.6cqw, 15px); }
+.days-pill { background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px; border-radius: 999px; padding: 7px 14px; white-space: nowrap; }
+.days-pill.done { background: var(--pill); color: var(--ink-2); font-weight: 500; }
+.c-gauge { display: flex; flex-direction: column; }
+.c-gauge .gauge-wrap { height: auto; flex: 1; }

@@ -2,14 +2,14 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.5.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
 const CATS = [
   { id: 'Essen', icon: '🛒', subs: ['Essen vom Supermarkt', 'Essen im Restaurant', 'Essen Takeaway'] },
   { id: 'Ausgehen', icon: '🍻', subs: ['Alkohol', 'Tickets', 'Übernachtungen', 'Recovery-LBB'] },
-  { id: 'Transport', icon: '🚲', subs: ['öV', 'Fahrrad', 'Auto Benzin'] },
+  { id: 'Transport', icon: '🚄', subs: ['öV', 'Fahrrad', 'Auto Benzin'] },
   { id: 'Kleidung', icon: '👕', subs: ['Arbeitskleider', 'Freizeitkleider', 'Sportkleider', 'Körperpflege'] },
   { id: 'Investieren', icon: '📈', subs: ['Hobby', 'Bildung', 'Aktien', 'Kryptowährungen'] },
   { id: 'Gesundheit', icon: '💪', subs: ['Präventiver Sport', 'Präventive Ernährung', 'Heilkosten'] },
@@ -23,6 +23,20 @@ const MN = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'Augus
 const MS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
+// Eigenes Symbol pro Unterkategorie (sonst das der Rubrik)
+const SUB_ICON = {
+  'Essen vom Supermarkt': '🛒', 'Essen im Restaurant': '🍽️', 'Essen Takeaway': '🥡',
+  'Alkohol': '🍻', 'Tickets': '🎟️', 'Übernachtungen': '🛏️', 'Recovery-LBB': '🧘',
+  'öV': '🚄', 'Fahrrad': '🚲', 'Auto Benzin': '🚗',
+  'Arbeitskleider': '👔', 'Freizeitkleider': '👕', 'Sportkleider': '👟', 'Körperpflege': '🧴',
+  'Hobby': '🎨', 'Bildung': '📚', 'Aktien': '📈', 'Kryptowährungen': '🪙',
+  'Präventiver Sport': '🏃', 'Präventive Ernährung': '🥗', 'Heilkosten': '💊',
+  'Handy-Abos': '📱', 'Apps/Software': '🧩', 'Hardware': '💻', 'Cloud-Abo': '☁️', 'Streamingdienste': '📺',
+  'Geschenke an Bekannte': '🎁', 'Spenden für Institutionen': '🤝',
+  'Gehalt': '💰', 'Verkaufte Artikel': '🏷️', 'Mandate': '💼', 'Dividenden': '📈', 'Aktiengewinne': '📈',
+  'Kryptogewinne': '🪙', 'Payback Versicherungen': '🛡️', 'Bonus': '🎉', 'Auszeichnungen': '🏆', 'Gutscheine': '🎟️',
+};
+const iconFor = (cat, sub) => SUB_ICON[sub] || catOf(cat).icon;
 const catIndex = id => CATS.findIndex(c => c.id === id);
 const catColor = id => { const i = catIndex(id); return i < 0 || i >= 8 ? 'var(--c0)' : `var(--c${i + 1})`; };
 const catOf = id => CATS.find(c => c.id === id) || (id === INCOME.id ? INCOME : { id, icon: '🧾', subs: [] });
@@ -547,7 +561,7 @@ function viewHome() {
 
   // Budget-Anzeige
   const forecast = isCur && day >= 7 && m.daily ? Math.max(m.exp, m.exp / day * dim) : m.exp;
-  const avail = B - m.exp;
+  const avail = m.inc - m.exp;   // noch verfügbar = Einnahmen − Ausgaben
   const today = isCur ? (m.days[todayStr()] || 0) : 0;
   const daysLeft = isCur ? dim - day + 1 : 0;
   // Ø Ausgaben pro Monat im Jahr (kumuliert bis Vormonat, wenn der Monat noch läuft)
@@ -558,13 +572,13 @@ function viewHome() {
   const avgRange = ytd.length > 1 ? `${MS[mkM(ytd[0]) - 1]}–${MS[mkM(ytd[ytd.length - 1]) - 1]}` : MS[mkM(ytd[0]) - 1];
   const avgLabel = `Ø ${yy}`;
   const stats = [
-    ['Zur Verfügung', 'CHF ' + money0(B), 'Budget ' + MN[mkM(mk) - 1]],
+    ['Zur Verfügung', 'CHF ' + money0(m.inc), 'Einnahmen ' + MN[mkM(mk) - 1]],
     [avgLabel + ' pro Monat', 'CHF ' + money0(avgYear), avgRange + ' kumuliert'],
     ...(isCur
-      ? [['Heute', 'CHF ' + money0(today), ''], ['Pro Tag frei', avail > 0 ? 'CHF ' + money0(avail / daysLeft) : '–', `noch ${daysLeft} Tag${daysLeft > 1 ? 'e' : ''}`]]
-      : [['Ausgegeben', 'CHF ' + money0(m.exp), B ? nf0.format(m.exp / B * 100) + ' % vom Budget' : ''], ['Ø pro Tag', 'CHF ' + money0(m.exp / dim), '']]),
+      ? [['Heute', 'CHF ' + money0(today), ''], ['Pro Tag frei', avail > 0 ? 'CHF ' + money0(avail / daysLeft) : '–', `für ${daysLeft} Tag${daysLeft > 1 ? 'e' : ''} inkl. heute`]]
+      : [['Ausgegeben', 'CHF ' + money0(m.exp), m.inc ? nf0.format(m.exp / m.inc * 100) + ' % der Einnahmen' : ''], ['Ø pro Tag', 'CHF ' + money0(m.exp / dim), '']]),
   ];
-  const legend = [[m.exp > 0, 'var(--hot)', 'Ausgegeben'], [B > m.exp, 'var(--accent)', 'Verfügbar'], [avgYear > 0, 'var(--sun)', avgLabel + ' / Monat']]
+  const legend = [[m.exp > 0, 'var(--hot)', 'Ausgegeben'], [m.inc > m.exp, 'var(--accent)', 'Verfügbar'], [avgYear > 0, 'var(--sun)', avgLabel + ' / Monat']]
     .filter(x => x[0]).map(([, col, lbl]) => `<span><i class="dot" style="background:${col}"></i>${lbl}</span>`).join('');
 
   // Einnahmen (Vergleich mit dem Ø der 11 Vormonate)
@@ -621,16 +635,16 @@ function viewHome() {
     </section>
 
     <section class="card c-gauge" aria-labelledby="h-gauge">
-      <div class="card-head mob-only"><h2 id="h-gauge">Budget ${MN[mkM(mk) - 1]}</h2><button class="link-pill" data-action="settings">Anpassen</button></div>
+      <div class="card-head"><h2 id="h-gauge">Verfügbar ${MN[mkM(mk) - 1]}</h2><span class="days-pill ${isCur ? '' : 'done'}">${isCur ? `noch ${daysLeft} Tag${daysLeft > 1 ? 'e' : ''}` : 'abgeschlossen'}</span></div>
       <div class="gauge-wrap">
-        <div class="gauge">${gaugeSVG(m.exp, B, avgYear, avgLabel)}
+        <div class="gauge">${gaugeSVG(m.exp, m.inc, avgYear, avgLabel)}
           <div class="gauge-center"><div class="hero"><span class="cur-faint">CHF</span>${money0(Math.abs(avail))}</div>
-          <div class="lbl ${avail < 0 ? 'neg' : ''}">${avail < 0 ? 'über Budget' : 'noch verfügbar'}</div>
-          <div class="of">von CHF ${money0(B)}</div></div>
+          <div class="lbl ${avail < 0 ? 'neg' : ''}">${avail < 0 ? 'mehr ausgegeben' : 'noch verfügbar'}</div>
+          <div class="of">von CHF ${money0(m.inc)} Einnahmen</div></div>
         </div>
         ${legend ? `<div class="legend">${legend}</div>` : ''}
         <div class="gstats">${stats.map(([l, v, s]) => `<div><small>${l}</small><b>${v}</b>${s ? `<em>${s}</em>` : ''}</div>`).join('')}</div>
-        <p class="gauge-note">${forecast > m.exp ? `Hochrechnung bis Monatsende: CHF ${money0(forecast)} · ` : ''}<button class="linkbtn" data-action="settings">Budget anpassen</button></p>
+        ${forecast > m.exp ? `<p class="gauge-note">Hochrechnung Ausgaben bis Monatsende: CHF ${money0(forecast)}</p>` : ''}
       </div>
     </section>
 
@@ -687,14 +701,15 @@ function txItem(t, withDate = true) {
   const title = esc(t.desc || t.sub);
   const sub = `${t.desc ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : withDate ? relDate(t.date) : ''}${t.time ? (withDate || t.agg ? ' ' : '') + t.time : ''}`.replace(/ · $/, '');
   return `<li><button class="txitem" data-action="edit" data-id="${esc(t.id)}">
-    <span class="txicon" style="--cc:${t.type === 'income' ? 'var(--up)' : catColor(t.cat)}" aria-hidden="true">${c.icon}</span>
+    <span class="txicon" style="--cc:${t.type === 'income' ? 'var(--up)' : catColor(t.cat)}" aria-hidden="true">${iconFor(t.cat, t.sub)}</span>
     <span class="txmain"><b>${title}</b><small>${t.agg ? '<span class="tag">Monatssumme</span> ' : ''}${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
     <span class="txamt ${t.type === 'income' ? 'in' : ''}">${money(t.amount)}</span>
   </button></li>`;
 }
 
 /* ---------- Gauge ---------- */
-function gaugeSVG(spent, budget, avg, avgLabel) {
+function gaugeSVG(spent, income, avg, avgLabel) {
+  const budget = income;   // Ringlänge = Einnahmen des Monats
   const W = 300, H = 250, cx = 150, cy = 140, r = 118, sw = 22, SWEEP = 130;
   const capDeg = (sw / 2) / r * 180 / Math.PI, gap = capDeg * 2 + 5;
   const pt = (a, rr) => [cx + rr * Math.sin(a * Math.PI / 180), cy - rr * Math.cos(a * Math.PI / 180)];
@@ -702,7 +717,7 @@ function gaugeSVG(spent, budget, avg, avgLabel) {
     const [x0, y0] = pt(a0, rr), [x1, y1] = pt(a1, rr);
     return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${rr} ${rr} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
   };
-  // Ringlänge = grösster Wert von Budget, Ausgaben und Ø (damit die Ø-Markierung immer sichtbar ist)
+  // Skala = grösster Wert von Einnahmen, Ausgaben und Ø (damit die Ø-Markierung immer sichtbar ist)
   const scale = Math.max(budget, spent, avg, 1);
   const ang = v => -SWEEP + Math.min(v, scale) / scale * 2 * SWEEP;
   const seg = (a0, a1, col, title) => a1 - a0 > 0.3 ? `<path d="${arc(a0, a1)}" fill="none" style="stroke:${col}" stroke-width="${sw}" stroke-linecap="round"><title>${title}</title></path>` : '';
@@ -710,10 +725,10 @@ function gaugeSVG(spent, budget, avg, avgLabel) {
   out += `<path d="${arc(-SWEEP, SWEEP)}" fill="none" stroke="var(--pill)" stroke-width="${sw}" stroke-linecap="round"/>`;
   if (spent > 0) out += seg(-SWEEP, ang(spent), 'var(--hot)', `Ausgegeben: CHF ${money0(spent)}`);
   if (budget > spent) out += seg(spent > 0 ? ang(spent) + gap : -SWEEP, ang(budget), 'var(--accent)', `Noch verfügbar: CHF ${money0(budget - spent)}`);
-  // Budget-Grenze, wenn der Ring darüber hinausgeht
+  // Grenze der Einnahmen, wenn der Ring darüber hinausgeht
   if (budget > 0 && scale > budget) {
     const [x0, y0] = pt(ang(budget), r - sw / 2 - 4), [x1, y1] = pt(ang(budget), r + sw / 2 + 4);
-    out += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"><title>Budget: CHF ${money0(budget)}</title></line>`;
+    out += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round"><title>Einnahmen: CHF ${money0(budget)}</title></line>`;
   }
   // Markierung Ø Ausgaben
   if (avg > 0) {
@@ -721,7 +736,7 @@ function gaugeSVG(spent, budget, avg, avgLabel) {
     out += `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--card)" stroke-width="10" stroke-linecap="round"/>`
       + `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" stroke="var(--sun)" stroke-width="6" stroke-linecap="round"><title>${avgLabel}: CHF ${money0(avg)} pro Monat</title></line>`;
   }
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ausgegeben CHF ${money0(spent)} von Budget CHF ${money0(budget)}, ${avgLabel} CHF ${money0(avg)} pro Monat">${out}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ausgegeben CHF ${money0(spent)} von Einnahmen CHF ${money0(budget)}, ${avgLabel} CHF ${money0(avg)} pro Monat">${out}</svg>`;
 }
 
 /* ---------- Analyse ---------- */
@@ -1077,7 +1092,7 @@ function renderEntry() {
   // Kategorie-Feld (wie ein Auswahlfeld)
   const v = $('#catValue');
   v.classList.toggle('placeholder', !ED.sub);
-  v.textContent = ED.sub ? (inc ? `${INCOME.icon} ${ED.sub}` : `${catOf(ED.cat).icon} ${ED.cat} › ${ED.sub}`)
+  v.textContent = ED.sub ? (inc ? `${iconFor(INCOME.id, ED.sub)} ${ED.sub}` : `${iconFor(ED.cat, ED.sub)} ${ED.cat} › ${ED.sub}`)
     : ED.cat && !inc ? `${catOf(ED.cat).icon} ${ED.cat} › Unterkategorie wählen` : 'Kategorie wählen';
   $('#catToggle').setAttribute('aria-expanded', ED.picker);
   $('#catPicker').hidden = !ED.picker;
@@ -1091,13 +1106,13 @@ function renderEntry() {
   $('#quickChips').hidden = ED.picker;
   $('#quickChips').innerHTML = quick.map(k => {
     const [c, s] = k.split('|');
-    return `<button type="button" class="chip-btn" data-quick="${esc(k)}" aria-pressed="${ED.cat === c && ED.sub === s}"><span aria-hidden="true">${catOf(c).icon}</span>${esc(s)}</button>`;
+    return `<button type="button" class="chip-btn" data-quick="${esc(k)}" aria-pressed="${ED.cat === c && ED.sub === s}"><span aria-hidden="true">${iconFor(c, s)}</span>${esc(s)}</button>`;
   }).join('');
   $('#catGrid').hidden = inc;
   $('#catGrid').innerHTML = CATS.map(c => `<button type="button" class="cat-btn" data-cat="${esc(c.id)}" aria-pressed="${ED.cat === c.id}"><span class="em" aria-hidden="true">${c.icon}</span>${esc(c.id)}</button>`).join('');
   const subs = ED.cat ? subsFor(ED.cat) : [];
   $('#subChips').innerHTML = ED.cat
-    ? subs.map(s => `<button type="button" class="chip-btn" data-sub="${esc(s)}" aria-pressed="${ED.sub === s}">${esc(s)}</button>`).join('') + `<button type="button" class="chip-btn" data-newsub>${ICON.plus.replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:2"')} Eigene</button>`
+    ? subs.map(s => `<button type="button" class="chip-btn" data-sub="${esc(s)}" aria-pressed="${ED.sub === s}"><span aria-hidden="true">${iconFor(ED.cat, s)}</span>${esc(s)}</button>`).join('') + `<button type="button" class="chip-btn" data-newsub>${ICON.plus.replace('<svg', '<svg width="14" height="14" style="fill:none;stroke:currentColor;stroke-width:2"')} Eigene</button>`
     : '<span class="faint" style="font-size:14px;margin-left:4px">Zuerst eine Rubrik wählen.</span>';
 }
 function parseAmount(s) {
