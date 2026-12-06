@@ -1,5 +1,5 @@
 /* Cashflow Service Worker – Netzwerk zuerst, offline aus dem Cache. Bei Änderungen an der Asset-Liste VERSION erhöhen. */
-const VERSION = 'cashflow-v1.1.0';
+const VERSION = 'cashflow-v2.0.0';
 const ASSETS = ['./', './index.html', './css/app.css', './js/app.js', './manifest.webmanifest',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

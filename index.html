@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Cashflow</title>
   <meta name="description" content="Tägliche Ausgaben erfassen und analysieren – offline, alle Daten bleiben auf dem Gerät.">
-  <meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0e0e11" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#e8ecf3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a1e27" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -21,6 +21,11 @@
     <header class="topbar">
       <button class="logo" data-nav="home" aria-label="Zur Übersicht">
         <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="14.5" cy="20" r="8.5"/><circle cx="25.5" cy="20" r="8.5"/></svg>
+      </button>
+      <!-- Handy: Begrüssung wie in der Vorlage (Avatar + «Guten Morgen, Name») -->
+      <button class="who" data-action="settings" aria-label="Profil und Einstellungen">
+        <span class="avatar" aria-hidden="true"><span id="avatarInitials2">?</span></span>
+        <span class="who-t"><small id="greetSmall">Hallo,</small><b id="greetName">Cashflow</b></span>
       </button>
       <nav class="nav" aria-label="Hauptnavigation">
         <button class="pill" data-nav="home">Übersicht</button>
@@ -45,9 +50,14 @@
     <main id="view" tabindex="-1"></main>
   </div>
 
-  <button class="fab" hidden data-action="add" aria-label="Neue Buchung erfassen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-  </button>
+  <!-- Navigation unten (Handy), + in der Mitte wie in der Vorlage -->
+  <nav class="tabbar" hidden aria-label="Navigation">
+    <button class="tab" data-nav="home" aria-label="Übersicht"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1z"/></svg></button>
+    <button class="tab" data-nav="buchungen" aria-label="Buchungen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg></button>
+    <button class="tab-add" data-action="add" aria-label="Neue Buchung erfassen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="tab" data-nav="analyse" aria-label="Analyse"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19v-6M12 19V6M18 19v-9"/></svg></button>
+    <button class="tab" data-action="settings" aria-label="Einstellungen"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg></button>
+  </nav>
 
   <!-- Erfassen / Bearbeiten (Aufbau: Art · Datum · Betrag · Beschreibung · Kategorie · Notiz) -->
   <dialog id="entryDlg" class="sheet entry" aria-labelledby="entryTitle">
