@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.0.1';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -1599,5 +1599,19 @@ async function boot() {
   catch (err) { $('#view').innerHTML = `<div class="card" style="margin-top:30px"><h2>Start fehlgeschlagen</h2><p class="muted">${esc(err.message || err)}</p><p class="muted">Im privaten Modus kann der Browser den Gerätespeicher blockieren.</p></div>`; }
   if (data) runRecurring();
   if (data && location.hash === '#neu') { history.replaceState(null, '', location.pathname); openEntry(); }
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    // Updates zuverlässig ausliefern: beim Zurückkehren in die App nach einer neuen Version fragen …
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // … und sobald sie aktiv ist, einmal neu laden (nicht mitten im Erfassen)
+    let hadController = !!navigator.serviceWorker.controller, reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) { hadController = true; return; }
+      if (reloading) return;
+      const reload = () => { if (!reloading) { reloading = true; location.reload(); } };
+      const open = document.querySelector('dialog[open]');
+      if (open) open.addEventListener('close', reload, { once: true }); else reload();
+    });
+  }
 })();
