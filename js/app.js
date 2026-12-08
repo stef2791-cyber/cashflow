@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '3.0.2';
+const APP_VERSION = '3.0.3';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -859,13 +859,17 @@ function yearStats(y) {
 function viewAnalyse() {
   const y = S.year, st = yearStats(y), pv = yearStats(y - 1);
   const save = st.inc - st.exp;
-  const rows = CATS.map(c => ({ c, v: st.cats[c.id] || 0, p: pv.cats[c.id] || 0 })).filter(r => r.v || r.p).sort((a, b) => b.v - a.v);
-  const deltaCell = (v, p) => p ? `<td class="${v > p ? 'pos' : 'neg'}">${v > p ? '+' : '−'}${nf0.format(Math.abs((v - p) / p * 100))}%</td>` : '<td class="faint">–</td>';
+  // Alle Rubriken – auch solche ohne Ausgaben – antippbar; Antippen klappt die Unterkategorien auf
+  const rows = CATS.map(c => ({ c, v: st.cats[c.id] || 0, p: pv.cats[c.id] || 0 })).sort((a, b) => (b.v - a.v) || (b.p - a.p));
+  const deltaCell = (v, p) => { if (!p) return '<td class="faint">–</td>'; const d = Math.abs((v - p) / p * 100); return `<td class="${v > p ? 'pos' : 'neg'}">${d > 999 ? '>' : ''}${v > p ? '+' : '−'}${nf0.format(Math.min(d, 999))}%</td>`; };
+  const num = v => v ? money0(v) : '<span class="faint">–</span>';
+  const allOpen = rows.every(r => S.open.has('a:' + r.c.id));
   const table = rows.map(({ c, v, p }) => {
     const open = S.open.has('a:' + c.id);
-    const subs = subsFor(c.id).map(s => ({ s, v: st.subs[c.id + '|' + s] || 0, p: pv.subs[c.id + '|' + s] || 0 })).filter(x => x.v || x.p).sort((a, b) => b.v - a.v);
-    return `<tr class="cat" data-action="toggle" data-cat="a:${esc(c.id)}" aria-expanded="${open}"><td><span class="dot" style="background:${catColor(c.id)}"></span>${esc(c.id)}</td><td>${money0(v)}</td><td>${money0(v / st.n)}</td><td>${money0(p)}</td>${deltaCell(v, p)}</tr>
-      ${open ? subs.map(x => `<tr class="sub"><td>${esc(x.s)}</td><td>${money0(x.v)}</td><td>${money0(x.v / st.n)}</td><td>${money0(x.p)}</td>${deltaCell(x.v, x.p)}</tr>`).join('') : ''}`;
+    const subs = subsFor(c.id).map(s => ({ s, v: st.subs[c.id + '|' + s] || 0, p: pv.subs[c.id + '|' + s] || 0 })).sort((a, b) => (b.v - a.v) || (b.p - a.p));
+    return `<tr class="cat ${!v && !p ? 'idle' : ''} ${open ? 'open' : ''}" data-action="toggle" data-cat="a:${esc(c.id)}" aria-expanded="${open}" tabindex="0" role="button" aria-label="${esc(c.id)}: Unterkategorien ${open ? 'zuklappen' : 'anzeigen'}">
+        <td><span class="rb-name"><span class="car" aria-hidden="true"></span><span class="dot" style="background:${catColor(c.id)}"></span><span class="rb-t">${esc(c.id)}</span></span></td><td>${num(v)}</td><td>${num(v / st.n)}</td><td>${num(p)}</td>${deltaCell(v, p)}</tr>
+      ${open ? subs.map(x => `<tr class="sub"><td><span class="rb-t">${iconFor(c.id, x.s)} ${esc(x.s)}</span></td><td>${num(x.v)}</td><td>${num(x.v / st.n)}</td><td>${num(x.p)}</td>${deltaCell(x.v, x.p)}</tr>`).join('') : ''}`;
   }).join('');
   const usedCats = CATS.filter(c => Object.keys(IDX).some(k => M(k).cats[c.id]));
   if (!usedCats.find(c => c.id === S.trendCat) && usedCats[0]) S.trendCat = usedCats[0].id;
@@ -891,7 +895,7 @@ function viewAnalyse() {
       <div class="chart" data-chart="stack" data-y="${y}" style="height:300px"></div>
     </section>
     <section class="card span-2" aria-labelledby="h-tab">
-      <div class="card-head"><h2 id="h-tab">Rubriken</h2><span class="sub">Zeile antippen für Details</span></div>
+      <div class="card-head"><h2 id="h-tab">Rubriken</h2><button class="link-pill" data-action="toggle-all-cats">${allOpen ? 'Alle zuklappen' : 'Alle aufklappen'}</button></div>
       <div class="table-wrap"><table class="table">
         <thead><tr><th>Rubrik</th><th>${y}</th><th>Ø/Monat</th><th>${y - 1}</th><th>Δ</th></tr></thead>
         <tbody>${table}<tr class="tot"><td>Total</td><td>${money0(st.exp)}</td><td>${money0(st.exp / st.n)}</td><td>${money0(pv.exp)}</td>${deltaCell(st.exp, pv.exp)}</tr></tbody>
@@ -1425,7 +1429,16 @@ function bindEvents() {
       else if (act === 'edit-rule') { const r = data.recurring.find(x => x.id === a.dataset.id); if (r) openRule(r); }
       else if (act === 'settings') openSettings();
       else if (act === 'edit') { const t = S.tx.find(x => x.id === a.dataset.id); if (t) openEntry(t); }
-      else if (act === 'toggle') { const c = a.dataset.cat; S.open.has(c) ? S.open.delete(c) : S.open.add(c); if (!S.open.size) S.open.add('__none'); render(); }
+      else if (act === 'toggle') {
+        const c = a.dataset.cat; S.open.has(c) ? S.open.delete(c) : S.open.add(c); if (!S.open.size) S.open.add('__none');
+        if (c.startsWith('a:')) S.trendCat = c.slice(2);   // Analyse: Verlauf zeigt die angetippte Rubrik
+        render();
+      }
+      else if (act === 'toggle-all-cats') {
+        const keys = CATS.map(c => 'a:' + c.id), all = keys.every(k => S.open.has(k));
+        keys.forEach(k => all ? S.open.delete(k) : S.open.add(k)); if (!S.open.size) S.open.add('__none');
+        render();
+      }
       else if (act === 'month') { S.month = addMonths(S.month, +a.dataset.d); S.open = new Set(); S.day = null; render(); }
       else if (act === 'today-month') { S.month = curMonth(); S.open = new Set(); S.day = null; render(); }
       else if (act === 'day') { S.day = a.dataset.date; render(); }
@@ -1535,6 +1548,12 @@ function bindEvents() {
   // Neu zeichnen bei Grössenänderung
   let rz, lastW = innerWidth;
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (Math.abs(innerWidth - lastW) > 20) { lastW = innerWidth; drawCharts(); } }, 150); });
+
+  // Tabellenzeilen mit Tastatur aufklappen (Enter / Leertaste)
+  document.addEventListener('keydown', e => {
+    const row = e.target.closest?.('tr[role="button"][data-action]');
+    if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); row.click(); }
+  });
 
   // Kurzbefehl: "n" = neue Ausgabe
   document.addEventListener('keydown', e => {

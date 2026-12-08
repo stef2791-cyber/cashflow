@@ -1012,3 +1012,33 @@ dialog.sheet::backdrop { background: rgba(8, 5, 18, .6); -webkit-backdrop-filter
 .ring-c b { font-size: 25cqw; line-height: 1; }
 .ring-c span { display: none; }
 .ring-cap { font-size: 13px; color: rgba(255, 255, 255, .75); white-space: nowrap; }
+
+/* ---------- Rubriken-Tabelle (Analyse): alle Zeilen antippbar, passt aufs Handy ---------- */
+.table tr.cat td:first-child { display: table-cell; }
+.table tr.cat { cursor: pointer; }
+.table tr.cat:hover td, .table tr.cat:focus-visible td { background: rgba(255, 255, 255, .04); }
+.table tr.cat:focus-visible { outline: 1.5px solid var(--accent); outline-offset: -2px; }
+.table tr.cat.open td { border-bottom-color: transparent; }
+.table tr.idle td { color: var(--ink-3); }
+.rb-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rb-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rb-name .car { width: 0; height: 0; flex: none; border-left: 6px solid var(--ink-2); border-top: 5px solid transparent; border-bottom: 5px solid transparent; transition: transform .15s; }
+.table tr.open .car { transform: rotate(90deg); }
+.table tr.sub td { background: rgba(255, 255, 255, .025); }
+.table tr.sub td:first-child { padding-left: 34px; }
+.table td .faint { color: var(--ink-3); }
+@media (max-width: 760px) {
+  .table-wrap { margin: 0 -6px; overflow-x: visible; }
+  .table { table-layout: fixed; font-size: 13.5px; }
+  .table th, .table td { padding: 9px 4px; }
+  .table th:first-child, .table td:first-child { width: 36%; padding-left: 6px; }
+  .table th:nth-child(5), .table td:nth-child(5) { width: 15%; }
+  .table tr.sub td { font-size: 12.5px; }
+  .table tr.sub td:first-child { padding-left: 24px; }
+}
+@media (max-width: 380px) { .table th:nth-child(3), .table td:nth-child(3) { display: none; } .table th:first-child, .table td:first-child { width: 40%; } }
+.table td .rb-t { display: block; }
+.table tr.sub td:first-child { overflow: hidden; }
+.rb-name .rb-t { display: block; flex: 1; }
+@media (max-width: 380px) { .table th:nth-child(3), .table td:nth-child(3) { display: table-cell; } .table th:first-child, .table td:first-child { width: 33%; } .table { font-size: 12.5px; } .table th, .table td { padding: 9px 3px; } }
+@media (max-width: 340px) { .table th:nth-child(3), .table td:nth-child(3) { display: none; } .table th:first-child, .table td:first-child { width: 40%; } }
