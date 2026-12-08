@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '3.0.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -773,7 +773,7 @@ function viewHome() {
 function ringSVG(frac) {
   const r = 46, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, frac));
   return `<svg viewBox="0 0 120 120" aria-hidden="true">
-    <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8ea6ff"/><stop offset="1" stop-color="#4c66f2"/></linearGradient></defs>
+    <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f5d0fe"/><stop offset=".5" stop-color="#c084fc"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs>
     <circle cx="60" cy="60" r="${r}" fill="none" class="ring-track" stroke-width="10"/>
     ${f > 0 ? `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${frac > 1 ? 'var(--hot)' : 'url(#ringGrad)'}" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 60 60)"/>` : ''}
   </svg>`;

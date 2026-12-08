@@ -848,3 +848,160 @@ dialog.sheet::backdrop { background: rgba(25, 30, 45, .35); }
 .type-tabs button[aria-selected="true"] { background: var(--grad); color: #fff; box-shadow: var(--sh-accent); }
 .card-head { flex-wrap: wrap; row-gap: 4px; }
 .card-head h2 { max-width: 100%; }
+
+/* =====================================================================
+   Version 3 – «Night Purple Glass» (nach Vorlage): dunkler violetter
+   Hintergrund mit Leuchten, Glaskarten, farbige Kacheln, umrandete
+   Chips, weisse Hauptknöpfe, Serifentitel. Immer dunkel.
+   ===================================================================== */
+:root {
+  color-scheme: dark;
+  --bg: #0d0a1a; --app: transparent;
+  --card: rgba(255, 255, 255, .06); --card-2: rgba(255, 255, 255, .045); --card-solid: #1a1430;
+  --glass-b: rgba(255, 255, 255, .11);
+  --line: rgba(255, 255, 255, .09);
+  --pill: rgba(255, 255, 255, .06); --pill-hover: rgba(255, 255, 255, .1);
+  --ink: #f6f2ff; --ink-2: #c9c0de; --ink-3: #9088a8; --on-ink: #120c24;
+  --accent: #c4a6ff; --accent-2: #a77bff; --accent-soft: rgba(196, 166, 255, .16); --accent-ink: #d8c4ff;
+  --grad: linear-gradient(135deg, #c084fc 0%, #8b5cf6 100%);
+  --hot: #ff7a8a; --sun: #ffc46b; --up: #6ee7b7; --down: #ff7a8a;
+  --sh: 0 18px 40px rgba(5, 2, 15, .45); --sh-sm: none; --sh-in: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  --sh-accent: 0 10px 28px rgba(139, 92, 246, .4);
+  --serif: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  /* Kategorien: dunkle, validierte Stufen */
+  --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; --c5: #d55181; --c6: #0ca30c; --c7: #9085e9; --c8: #e66767; --c0: #74767e;
+}
+body { background: #0d0a1a; color: var(--ink); }
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(90% 55% at 15% -5%, rgba(126, 70, 214, .55) 0%, transparent 60%),
+    radial-gradient(70% 45% at 105% 25%, rgba(88, 52, 170, .45) 0%, transparent 65%),
+    radial-gradient(80% 50% at 50% 110%, rgba(60, 30, 120, .45) 0%, transparent 60%),
+    #0d0a1a;
+}
+.app { background: transparent; box-shadow: none !important; }
+@media (min-width: 1100px) { body { padding: 20px; } }
+
+/* Glaskarten */
+.card, .kpi, .banner, .stat, .link-pill, .btn, .icon-btn, .nbtn, .logo, .soft-pill, .chip-btn, .cat-btn, .wd, .hb-ic, .txicon, .st-ic, .ring, .tabbar:not([hidden]) {
+  -webkit-backdrop-filter: blur(18px) saturate(140%); backdrop-filter: blur(18px) saturate(140%);
+}
+.card, .kpi, .banner, .stat { background: var(--card); border: 1px solid var(--glass-b); box-shadow: var(--sh); }
+.card { border-radius: 28px; }
+.banner { border-left: 3px solid var(--hot); }
+.kpi.dark, .card.purple { background: linear-gradient(145deg, rgba(168, 85, 247, .55), rgba(91, 33, 182, .35)); border-color: rgba(216, 180, 254, .25); color: #fff; box-shadow: var(--sh); }
+
+/* Titel in Serifenschrift wie in der Vorlage */
+.page-head h1, .card-head h2, .hero-big, .month-title select, .ring-c b, .kpi b, .hb-total b, .entry-head h2, .sheet-head h2, #welcomeDlg h2 {
+  font-family: var(--serif); font-weight: 400; letter-spacing: -.01em;
+}
+.page-head h1 { font-size: clamp(38px, 5vw, 64px); line-height: 1.02; }
+.card-head h2 { font-size: 26px; }
+.month-title select { font-size: 30px; font-weight: 400; color: var(--ink); padding-right: 28px; }
+.month-title select option { background: #1a1430; color: #fff; }
+.hero-big { font-size: clamp(54px, 7vw, 76px); font-weight: 400; letter-spacing: -.02em; }
+.hero-big span { font-family: var(--font); font-size: .26em; letter-spacing: 0; color: var(--ink-2); }
+.ring-c b { font-size: 30px; }
+.kpi b { font-size: clamp(28px, 2.8vw, 38px); }
+.hb-total b { font-size: 24px; }
+.entry-head h2, .sheet-head h2 { font-size: 28px; }
+
+/* Knöpfe: weiss wie «Begin», sonst Glas */
+.btn, .icon-btn, .nbtn, .logo, .link-pill, .soft-pill { background: var(--card); border: 1px solid var(--glass-b); box-shadow: none; color: var(--ink); }
+.btn.primary { background: #fff; color: #140c26; border-color: #fff; box-shadow: 0 8px 24px rgba(255, 255, 255, .12); font-weight: 600; }
+.btn.ghost { background: transparent; }
+.btn.danger { color: var(--hot); }
+.link-pill { color: var(--ink-2); }
+.icon-btn:active, .nbtn:active, .btn:active, .chip-btn:active, .cat-btn:active { box-shadow: none; transform: scale(.97); }
+.nbtn:disabled { opacity: .3; }
+.icon-btn .badge { background: var(--hot); color: #1a0d12; }
+.avatar { background: linear-gradient(135deg, #e9d5ff, #8b5cf6); box-shadow: 0 0 0 2px rgba(255, 255, 255, .15); color: #1d1035; }
+.logo svg { stroke: var(--ink); }
+
+/* Pills & Reiter */
+.nav, .seg-pills, .type-tabs, .seg { background: rgba(255, 255, 255, .05); border: 1px solid var(--glass-b); box-shadow: none; }
+.pill { color: var(--ink-2); }
+.pill.active, .pill[aria-current="page"], .type-tabs button[aria-selected="true"], .seg button[aria-selected="true"] { background: #fff; color: #140c26; box-shadow: none; font-weight: 600; }
+.view-tabs .count { background: var(--grad); color: #fff; }
+
+/* Chips umrandet wie «Anxious / Fatigued …» */
+.chip-btn, .soft-chip, .tag { background: transparent; border: 1.5px solid rgba(255, 255, 255, .22); color: var(--ink); box-shadow: none; }
+.chip-btn:nth-child(4n+1) { border-color: rgba(196, 166, 255, .55); }
+.chip-btn:nth-child(4n+2) { border-color: rgba(244, 114, 182, .5); }
+.chip-btn:nth-child(4n+3) { border-color: rgba(94, 234, 212, .45); }
+.chip-btn:nth-child(4n+4) { border-color: rgba(147, 197, 253, .5); }
+.chip-btn[aria-pressed="true"] { background: #fff; color: #140c26; border-color: #fff; box-shadow: none; }
+.soft-chip.accent { border-color: rgba(196, 166, 255, .55); color: var(--accent-ink); }
+.soft-chip.good { border-color: rgba(110, 231, 183, .5); color: var(--up); }
+.soft-chip.bad { border-color: rgba(255, 122, 138, .5); color: var(--hot); }
+.tag { padding: 1px 8px; border-width: 1px; color: var(--ink-2); }
+.tag.ok { border-color: rgba(110, 231, 183, .45); color: var(--up); background: transparent; }
+.tag.warn { border-color: rgba(255, 122, 138, .5); color: var(--hot); background: transparent; }
+.cat-btn { background: var(--card); border: 1px solid var(--glass-b); box-shadow: none; }
+.cat-btn[aria-pressed="true"] { background: rgba(196, 166, 255, .18); outline: 1.5px solid var(--accent); outline-offset: -1.5px; box-shadow: none; }
+
+/* Eingaben: Glas */
+.tb, .search, .ef-box, .field input, .field select, .budget-grid input { background: rgba(255, 255, 255, .05); border: 1px solid var(--glass-b); box-shadow: none; color: var(--ink); }
+.ef-box:focus-within, input.ef-box:focus, textarea.ef-box:focus { outline: 1.5px solid var(--accent); }
+.ef-repeat select.ef-box option, .tb-select select option { background: #1a1430; color: #fff; }
+
+/* Kopfzeile */
+@media (min-width: 761px) { .topbar { background: var(--card); border: 1px solid var(--glass-b); box-shadow: var(--sh); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); } }
+.who-t small { color: var(--ink-2); }
+.who-t b { font-weight: 600; }
+
+/* Navigation unten: dunkle Glas-Pille, aktiver Punkt, weisses + */
+@media (max-width: 760px) {
+  .tabbar:not([hidden]) { left: 50%; right: auto; transform: translateX(-50%); width: min(360px, calc(100% - 32px)); height: 66px; padding: 0 8px; background: rgba(22, 16, 40, .78); border: 1px solid var(--glass-b); border-radius: 999px; box-shadow: 0 16px 40px rgba(0, 0, 0, .5); }
+  .tab { color: rgba(255, 255, 255, .55); }
+  .tab[aria-current="page"] { color: #fff; }
+  .tab[aria-current="page"]::after { background: #fff; bottom: 9px; }
+  .tab-add { width: 50px; height: 50px; margin-top: 0; background: #fff; color: #140c26; box-shadow: 0 6px 18px rgba(255, 255, 255, .18); }
+}
+
+/* Startseite: Monats-Karte wie «Peace in the Storm», Kacheln wie «Rest / Refocus / Gratitude» */
+.hero-card { background: linear-gradient(145deg, rgba(168, 85, 247, .5), rgba(76, 29, 149, .35)); border-color: rgba(216, 180, 254, .24); }
+.eyebrow { color: rgba(255, 255, 255, .7); letter-spacing: .08em; }
+.hero-sub { color: rgba(255, 255, 255, .78); }
+.ring { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .14); box-shadow: 0 0 40px rgba(192, 132, 252, .25); }
+.ring-track { stroke: rgba(255, 255, 255, .12); }
+.ring-c span { color: rgba(255, 255, 255, .7); }
+.c-stats .stat:nth-child(1) { background: linear-gradient(160deg, rgba(139, 92, 246, .32), rgba(255, 255, 255, .04)); }
+.c-stats .stat:nth-child(2) { background: linear-gradient(160deg, rgba(45, 212, 191, .24), rgba(255, 255, 255, .04)); }
+.c-stats .stat:nth-child(3) { background: linear-gradient(160deg, rgba(96, 165, 250, .26), rgba(255, 255, 255, .04)); }
+.st-ic { background: transparent; border: 0; box-shadow: none; width: auto; height: auto; justify-content: start; }
+.st-ic svg { width: 22px; height: 22px; stroke: rgba(255, 255, 255, .9) !important; stroke-width: 1.7; }
+.stat b { font-family: var(--serif); font-weight: 400; font-size: 26px; letter-spacing: -.01em; }
+.stat b .u { font-family: var(--font); }
+.stat small { color: rgba(255, 255, 255, .72); }
+@media (max-width: 760px) { .stat b { font-size: 24px; } }
+.c-week { background: linear-gradient(160deg, rgba(45, 212, 191, .14), rgba(255, 255, 255, .04)); }
+.c-bars { background: linear-gradient(160deg, rgba(96, 165, 250, .14), rgba(255, 255, 255, .04)); }
+.wd { background: rgba(255, 255, 255, .05); border: 1px solid var(--glass-b); box-shadow: none; }
+.wd.on { background: #fff; color: #140c26; border-color: #fff; box-shadow: 0 8px 22px rgba(255, 255, 255, .15); }
+.wd.on small, .wd.on em { color: rgba(20, 12, 38, .7); }
+.wd.fut { opacity: .35; }
+.hb-ic, .txicon { background: rgba(255, 255, 255, .07); border: 1px solid var(--glass-b); box-shadow: none; }
+.txicon::after { border-color: #1a1430; }
+.hb-track { background: rgba(255, 255, 255, .08); box-shadow: none; }
+.hb-track em { background: #fff; opacity: .7; }
+.month-title svg { stroke: var(--ink-2); }
+
+/* Listen, Tabellen, Diagramme */
+.day-head { color: var(--ink-3); }
+.txitem:active { background: rgba(255, 255, 255, .05); }
+.tip { background: #f6f2ff; color: #140c26; }
+.chart .grid-l { stroke: rgba(255, 255, 255, .07); }
+
+/* Dialoge */
+dialog.sheet { background: linear-gradient(180deg, #1c1336 0%, #120c24 60%); color: var(--ink); border: 1px solid var(--glass-b); }
+.entry-head { background: #1c1336; }
+dialog.sheet::backdrop { background: rgba(8, 5, 18, .6); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.rule-link, .family-hint { background: rgba(196, 166, 255, .12); border: 1px solid rgba(196, 166, 255, .25); }
+.toast { background: rgba(30, 22, 52, .92); border: 1px solid var(--glass-b); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.head-save { color: #fff; }
+.linkbtn { color: var(--accent-ink); }
+/* Weichzeichner nur auf Karten – verschachtelt erzeugt er Farbflecken */
+.wd, .hb-ic, .txicon, .st-ic, .chip-btn, .cat-btn, .ring, .soft-pill, .link-pill { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.st-ic { display: inline-grid; }
