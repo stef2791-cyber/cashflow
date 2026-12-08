@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '3.0.1';
+const APP_VERSION = '3.0.2';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -718,9 +718,12 @@ function viewHome() {
           ${isNaN(delta) ? '' : `<span class="soft-chip ${delta > 0 ? 'bad' : 'good'}">${delta > 0 ? '▲' : '▼'} ${nf0.format(Math.abs(delta * 100))}% vs. ${MS[mkM(addMonths(mk, -1)) - 1]}</span>`}
         </div>
       </div>
-      <div class="ring" role="img" aria-label="${nf0.format(frac * 100)} Prozent ${m.inc ? 'der Einnahmen' : 'vom Durchschnitt'} ausgegeben">
-        ${ringSVG(frac)}
-        <div class="ring-c"><b>${nf0.format(Math.min(frac, 9.99) * 100)}%</b><span>${m.inc ? 'ausgegeben' : 'vom Ø'}</span></div>
+      <div class="ring-wrap">
+        <div class="ring" role="img" aria-label="${nf0.format(frac * 100)} Prozent ${m.inc ? 'der Einnahmen' : 'vom Durchschnitt'} ausgegeben">
+          ${ringSVG(frac)}
+          <div class="ring-c"><b>${nf0.format(Math.min(frac, 9.99) * 100)}%</b></div>
+        </div>
+        <span class="ring-cap" aria-hidden="true">${m.inc ? 'ausgegeben' : 'vom Ø ausgegeben'}</span>
       </div>
     </section>
 
