@@ -98,6 +98,20 @@
           </div>
           <p class="ef-hint" id="repeatHint" hidden></p>
         </div>
+        <!-- Auf mehrere Nächte/Tage verteilen (z. B. Hotel): pro Nacht eine eigene Buchung -->
+        <div class="ef" id="spanField">
+          <label class="ef-check"><input type="checkbox" id="spanOn"><span>Auf mehrere Nächte verteilen <small>(z. B. Hotel)</small></span></label>
+          <div id="spanBox" class="span-box" hidden>
+            <div class="ef-repeat">
+              <label class="ef-box ef-end"><span>bis</span><input type="date" id="spanEnd" aria-label="Abreise (bis)"></label>
+              <div class="seg span-mode" role="group" aria-label="Betrag ist">
+                <button type="button" data-mode="total" aria-selected="true">Total</button>
+                <button type="button" data-mode="per" aria-selected="false">pro Nacht</button>
+              </div>
+            </div>
+            <p class="ef-hint" id="spanHint"></p>
+          </div>
+        </div>
         <div class="ef">
           <label class="ef-l" for="amt">Betrag</label>
           <div class="ef-box ef-amount"><span class="cur">CHF</span>

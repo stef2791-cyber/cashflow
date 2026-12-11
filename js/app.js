@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '3.1.1';
+const APP_VERSION = '3.2.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -126,6 +126,7 @@ const normTx = t => {
   if (/^\d{2}:\d{2}$/.test(t.time || '')) o.time = t.time;
   if (t.src) o.src = t.src; if (t.ts) o.ts = t.ts; if (t.geaendert) o.geaendert = t.geaendert;
   if (t.rule) o.rule = t.rule;
+  if (t.grp) o.grp = t.grp;
   return o;
 };
 // Dauerauftrag: every = week | month | quarter | year, start = erste Fälligkeit, end = optional, from = ab hier buchen (nach Pause)
@@ -1232,6 +1233,7 @@ function openEntry(t = null, type = 'expense', opts = {}) {
   ED.rule = opts.rule || null;
   $('#repeat').value = ED.rule ? ED.rule.every : (opts.repeat || '');
   $('#repeatEnd').value = ED.rule?.end || '';
+  ED.spanMode = 'total'; $('#spanOn').checked = false; $('#spanEnd').value = '';
   ED.id = t?.id || null;
   ED.type = t?.type || type;
   ED.cat = t?.cat || (ED.type === 'income' ? INCOME.id : null);
@@ -1259,18 +1261,29 @@ function renderEntry() {
   const rep = $('#repeat').value;
   $('#entryTitle').textContent = ED.rule ? 'Auftrag bearbeiten' : ED.id ? 'Buchung bearbeiten' : rep ? 'Neuer Dauerauftrag' : inc ? 'Einnahmen' : 'Ausgaben';
   // Wiederholung: bei neuen Buchungen und Aufträgen, nicht beim Bearbeiten einer einzelnen Buchung
-  $('#repeatField').hidden = !!ED.orig;
+  const span = $('#spanOn').checked && !ED.orig && !ED.rule && !rep;
+  $('#repeatField').hidden = !!ED.orig || span;
+  $('#spanField').hidden = !!ED.orig || !!ED.rule || !!rep;
+  $('#spanBox').hidden = !span;
+  $$('#spanField .span-mode button').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === ED.spanMode));
   $('#repeat option[value=""]').hidden = !!ED.rule;
   $('#repeatEndWrap').hidden = !rep;
-  $('#time').hidden = !!rep;
-  $('#dateLabel').textContent = rep ? 'Erste Fälligkeit' : 'Datum';
+  $('#time').hidden = !!rep || span;
+  $('#dateLabel').textContent = rep ? 'Erste Fälligkeit' : span ? 'Von (Anreise)' : 'Datum';
   $('#pauseBtn').hidden = !ED.rule;
   if (ED.rule) $('#pauseBtn').textContent = ED.rule.active ? 'Pausieren' : 'Fortsetzen';
   $('#delBtn').textContent = ED.rule ? 'Auftrag löschen' : 'Löschen';
   const parent = ED.orig?.rule && data.recurring.find(r => r.id === ED.orig.rule);
   $('#ruleLink').hidden = !parent;
+  const grp = ED.orig?.grp ? S.tx.filter(x => x.grp === ED.orig.grp).sort((a, b) => a.date.localeCompare(b.date)) : [];
+  if (!parent && grp.length > 1) {
+    const i = grp.findIndex(x => x.id === ED.orig.id) + 1;
+    $('#ruleLink').hidden = false;
+    $('#ruleLink').innerHTML = `🛏️ Nacht ${i} von ${grp.length} (${relDate(grp[0].date)} – ${relDate(grp[grp.length - 1].date)}). Änderungen hier gelten nur für diese Nacht. <button type="button" class="linkbtn" data-del-grp="${esc(ED.orig.grp)}">Alle ${grp.length} Nächte löschen</button>`;
+  }
   if (parent) $('#ruleLink').innerHTML = `🔁 Gehört zum Dauerauftrag «${esc(parent.desc || parent.sub)}» (${ruleLabel(parent)}). Änderungen hier gelten nur für diese eine Buchung. <button type="button" class="linkbtn" data-open-rule="${esc(parent.id)}">Auftrag bearbeiten</button>`;
   updateRepeatHint();
+  updateSpanHint();
   $$('#entryDlg .type-tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.type === ED.type));
   // Kategorie-Feld (wie ein Auswahlfeld)
   const v = $('#catValue');
@@ -1305,6 +1318,24 @@ function openRule(r) {
   $('#entryDlg [data-close]').focus();
   renderEntry();
 }
+const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.toLocaleDateString('sv-SE'); };
+const nightsBetween = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 864e5);
+// Betrag auf N Nächte verteilen (auf Rappen genau, Rest auf die letzte Nacht)
+function splitNights(amount, nights, mode) {
+  if (mode === 'per') return Array(nights).fill(r2(amount));
+  const per = Math.floor(amount / nights * 100) / 100;
+  const out = Array(nights).fill(per); out[nights - 1] = r2(amount - per * (nights - 1));
+  return out;
+}
+function updateSpanHint() {
+  const h = $('#spanHint'); if ($('#spanBox').hidden) return;
+  const from = $('#date').value, to = $('#spanEnd').value, n = from && to ? nightsBetween(from, to) : 0, amt = parseAmount($('#amt').value);
+  if (!to) { h.textContent = 'Abreise wählen – pro Nacht wird eine eigene Buchung angelegt.'; return; }
+  if (n < 1) { h.textContent = 'Die Abreise muss nach der Anreise liegen.'; return; }
+  const parts = amt > 0 ? splitNights(amt, n, ED.spanMode) : null;
+  const total = parts ? parts.reduce((s, v) => s + v, 0) : 0;
+  h.textContent = `${n} ${n > 1 ? 'Nächte' : 'Nacht'}: ${relDate(from)} bis ${relDate(addDays(to, -1))}` + (parts ? ` · je CHF ${money(parts[0])}${parts[n - 1] !== parts[0] ? ` (letzte ${money(parts[n - 1])})` : ''} · total CHF ${money(total)}` : '') + '.';
+}
 function updateRepeatHint() {
   const every = $('#repeat').value, h = $('#repeatHint');
   if (!every) { h.textContent = ''; h.hidden = true; return; }
@@ -1330,6 +1361,19 @@ function saveEntry(e) {
   if (!okSub) { ED.picker = true; renderEntry(); $('#subErr').hidden = false; $('#catToggle').scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
   const date = $('#date').value || todayStr();
   const every = $('#repeat').value;
+  if ($('#spanOn').checked && !ED.orig && !ED.rule && !every) {   // auf mehrere Nächte verteilen
+    const to = $('#spanEnd').value, n = to ? nightsBetween(date, to) : 0;
+    if (n < 1) { updateSpanHint(); $('#spanEnd').focus(); return; }
+    const parts = splitNights(amount, n, ED.spanMode), grp = uid(), desc = $('#desc').value.trim() || ED.sub, note = $('#note').value.trim();
+    const created = parts.map((v, i) => normTx({ id: uid(), date: addDays(date, i), type: ED.type, cat: ED.cat, sub: ED.sub, amount: v, desc: `${desc} · Nacht ${i + 1}/${n}`.slice(0, 60), note, agg: false, grp, ts: Date.now() + i, geaendert: stamp() }));
+    data.transactions.push(...created); S.tx = data.transactions;
+    $('#entryDlg').close();
+    if (S.view === 'home' && date <= todayStr()) { S.month = date.slice(0, 7); S.day = date; }
+    render(); save();
+    const total = parts.reduce((s, v) => s + v, 0);
+    toast(`${n} Nächte erfasst: je CHF ${money(parts[0])} · total CHF ${money(total)}`, () => removeTx(created.map(t => t.id)));
+    return;
+  }
   if (every && !ED.orig) {   // Dauerauftrag anlegen oder ändern
     const end = $('#repeatEnd').value;
     if (end && end < date) { $('#repeatHint').hidden = false; $('#repeatHint').textContent = 'Das Ende liegt vor der ersten Fälligkeit.'; return; }
@@ -1531,7 +1575,12 @@ function bindEvents() {
     $('#entryDlg').close(); const n = applyRecurring(); render(); save();
     toast(resume ? `Dauerauftrag fortgesetzt${n ? ` · ${n} Buchung erfasst` : ''}` : 'Dauerauftrag pausiert');
   });
-  ['repeat', 'date', 'repeatEnd'].forEach(id => $('#' + id).addEventListener('change', () => { renderEntry(); }));
+  ['repeat', 'date', 'repeatEnd', 'spanEnd'].forEach(id => $('#' + id).addEventListener('change', () => { renderEntry(); }));
+  $('#spanOn').addEventListener('change', () => {
+    if ($('#spanOn').checked && !$('#spanEnd').value) $('#spanEnd').value = addDays($('#date').value || todayStr(), 1);
+    renderEntry();
+  });
+  $('#amt').addEventListener('input', () => updateSpanHint());
   $('#entryDlg').addEventListener('click', e => {
     const tb = e.target.closest('[data-type]');
     if (tb) {
@@ -1539,6 +1588,17 @@ function bindEvents() {
       renderEntry(); return;
     }
     if (e.target.closest('#catToggle')) { ED.picker = !ED.picker; renderEntry(); return; }
+    const sm = e.target.closest('.span-mode [data-mode]');
+    if (sm) { ED.spanMode = sm.dataset.mode; renderEntry(); return; }
+    const dg = e.target.closest('[data-del-grp]');
+    if (dg) {
+      const ids = S.tx.filter(x => x.grp === dg.dataset.delGrp).map(x => x.id);
+      if (!confirm(`Alle ${ids.length} Nächte dieser Buchung löschen?`)) return;
+      const keep = S.tx.filter(x => x.grp === dg.dataset.delGrp);
+      $('#entryDlg').close(); removeTx(ids);
+      toast(`${ids.length} Nächte gelöscht`, () => { keep.forEach(t => data.transactions.push({ ...t, id: uid(), geaendert: stamp() })); S.tx = data.transactions; render(); save(); });
+      return;
+    }
     const or = e.target.closest('[data-open-rule]');
     if (or) { const r = data.recurring.find(x => x.id === or.dataset.openRule); if (r) { $('#entryDlg').close(); openRule(r); } return; }
     if (e.target.closest('#btnToday')) { $('#date').value = todayStr(); $('#time').value = nowTime(); return; }

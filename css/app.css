@@ -1056,3 +1056,11 @@ details.planned-card[open] > summary::after { transform: rotate(-135deg); }
 details.planned-card .sub { flex: 1; text-align: right; font-size: 13px; color: var(--ink-3); }
 .pl-hint { margin: 0 20px 4px; font-size: 13px; color: var(--ink-3); }
 details.planned-card .txlist { padding: 0 14px 12px; }
+
+/* ---------- Auf mehrere Nächte verteilen ---------- */
+.ef-check { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; margin-left: 4px; cursor: pointer; }
+.ef-check input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; }
+.ef-check small { font-weight: 400; color: var(--ink-3); }
+.span-box { margin-top: 10px; }
+.span-mode { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 999px; margin: 0; flex: none; min-width: 170px; }
+.span-mode button { padding: 8px 10px; font-size: 14px; }
