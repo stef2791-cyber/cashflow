@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '3.0.3';
+const APP_VERSION = '3.1.0';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -531,8 +531,9 @@ const S = {
 let IDX = null; // Monatsindex, nach jeder Datenänderung neu
 
 function buildIndex() {
-  const m = {};
+  const m = {}, today = todayStr();
   for (const t of S.tx) {
+    if (t.date > today) continue;   // geplante Buchungen zählen erst ab ihrem Datum
     const k = t.date.slice(0, 7);
     const o = m[k] ??= { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0 };
     o.n++;
@@ -796,6 +797,7 @@ const sortTx = (a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCo
 const relDate = d => {
   if (d === todayStr()) return 'Heute';
   if (d === new Date(Date.now() - 864e5).toLocaleDateString('sv-SE')) return 'Gestern';
+  if (d === new Date(Date.now() + 864e5).toLocaleDateString('sv-SE')) return 'Morgen';
   const dt = new Date(d + 'T00:00:00');
   return `${WD[dt.getDay()]}, ${dt.getDate()}.${dt.getMonth() + 1}.${String(dt.getFullYear()).slice(2)}`;
 };
@@ -805,7 +807,7 @@ function txItem(t, withDate = true) {
   const sub = `${t.desc ? esc(t.sub) + ' · ' : ''}${t.agg ? monthLabel(t.date.slice(0, 7)) : withDate ? relDate(t.date) : ''}${t.time ? (withDate || t.agg ? ' ' : '') + t.time : ''}`.replace(/ · $/, '');
   return `<li><button class="txitem" data-action="edit" data-id="${esc(t.id)}">
     <span class="txicon" style="--cc:${t.type === 'income' ? 'var(--up)' : catColor(t.cat)}" aria-hidden="true">${iconFor(t.cat, t.sub)}</span>
-    <span class="txmain"><b>${title}</b><small>${t.agg ? '<span class="tag">Monatssumme</span> ' : ''}${t.rule ? '<span class="tag">🔁 Dauerauftrag</span> ' : ''}${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
+    <span class="txmain"><b>${title}</b><small>${t.agg ? '<span class="tag">Monatssumme</span> ' : ''}${t.rule ? '<span class="tag">🔁 Dauerauftrag</span> ' : ''}${t.date > todayStr() ? '<span class="tag planned">🕒 geplant</span> ' : ''}${sub}</small>${t.note ? `<span class="txnote">${esc(t.note)}</span>` : ''}</span>
     <span class="txamt ${t.type === 'income' ? 'in' : ''}">${money(t.amount)}</span>
   </button></li>`;
 }
@@ -925,7 +927,11 @@ function filteredTx() {
   ).sort(sortTx);
 }
 function viewList() {
-  const f = S.list, list = filteredTx();
+  const f = S.list, all = filteredTx(), today = todayStr();
+  // Buchungen mit Datum in der Zukunft: eigener Bereich, nicht in den Summen
+  const planned = all.filter(t => t.date > today).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || ''));
+  const list = all.filter(t => t.date <= today);
+  const plannedSum = planned.filter(t => t.type !== 'income').reduce((a, t) => a + t.amount, 0);
   const sumE = list.filter(t => t.type !== 'income').reduce((a, t) => a + t.amount, 0);
   const sumI = list.filter(t => t.type === 'income').reduce((a, t) => a + t.amount, 0);
   let html = '', lastKey = '';
@@ -952,6 +958,10 @@ function viewList() {
     <span class="tb-spacer"></span>
     <form class="search" role="search" data-form="listsearch">${ICON.search}<input name="q" value="${esc(f.q)}" placeholder="Suchen (Beschreibung, Notiz, Betrag)" aria-label="Buchungen durchsuchen"></form>
   </div>
+  ${planned.length ? `<section class="card planned-card" aria-labelledby="h-planned">
+    <div class="card-head"><h2 id="h-planned">Geplant</h2><span class="sub">${planned.length} · zählt erst ab dem Datum${plannedSum ? ` · CHF ${money(plannedSum)}` : ''}</span></div>
+    <ul class="txlist">${planned.map(t => txItem(t)).join('')}</ul>
+  </section>` : ''}
   <section class="card">
     <div class="card-head"><h2>${list.length} ${list.length === 1 ? 'Buchung' : 'Buchungen'}</h2><span class="sub">Ausgaben CHF ${money(sumE)}${sumI ? ` · Einnahmen CHF ${money(sumI)}` : ''}</span></div>
     ${html || `<div class="empty">Keine Buchungen gefunden.</div>`}
@@ -1328,9 +1338,10 @@ function saveEntry(e) {
   ['desc', 'time'].forEach(k => { base[k] = undefined; });
   const t = normTx({ ...base, id: ED.id || uid(), date, time: $('#time').value, type: ED.type, cat: ED.cat, sub: ED.sub, amount, desc: $('#desc').value.trim(), note: $('#note').value.trim(), ts: o.ts || Date.now(), agg: ED.orig ? !!o.agg : false });
   $('#entryDlg').close();
-  if (!ED.orig && S.view === 'home') { S.month = date.slice(0, 7); S.day = date; }
+  const future = date > todayStr();
+  if (!ED.orig && S.view === 'home' && !future) { S.month = date.slice(0, 7); S.day = date; }
   upsertTx(t);
-  toast(`${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.desc || t.sub}`, ED.orig ? null : () => removeTx([t.id]));
+  toast(future ? `Geplant für ${relDate(date)}: CHF ${money(amount)} · erscheint dann in der Übersicht` : `${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.desc || t.sub}`, ED.orig ? null : () => removeTx([t.id]));
 }
 function deleteEntry() {
   if (ED.rule) {
