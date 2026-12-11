@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.1.1';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -533,13 +533,21 @@ let IDX = null; // Monatsindex, nach jeder Datenänderung neu
 function buildIndex() {
   const m = {}, today = todayStr();
   for (const t of S.tx) {
-    if (t.date > today) continue;   // geplante Buchungen zählen erst ab ihrem Datum
+    // Geplante Buchungen (Datum in der Zukunft) zählen schon zur Monatssumme,
+    // erscheinen aber erst am Buchungstag im Tagesverlauf und in den Listen
+    const future = t.date > today;
     const k = t.date.slice(0, 7);
-    const o = m[k] ??= { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0 };
+    const o = m[k] ??= { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0, planned: 0, plannedInc: 0 };
     o.n++;
     if (t.type === 'income') {
       o.inc += t.amount;
       o.incSubs[t.sub] = (o.incSubs[t.sub] || 0) + t.amount;
+      if (future) o.plannedInc += t.amount;
+    } else if (future) {
+      o.exp += t.amount; o.planned += t.amount;
+      o.cats[t.cat] = (o.cats[t.cat] || 0) + t.amount;
+      const sk = t.cat + '|' + t.sub;
+      o.subs[sk] = (o.subs[sk] || 0) + t.amount;
     } else {
       o.exp += t.amount;
       o.cats[t.cat] = (o.cats[t.cat] || 0) + t.amount;
@@ -551,7 +559,7 @@ function buildIndex() {
   }
   IDX = m;
 }
-const M = mk => IDX[mk] || { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0 };
+const M = mk => IDX[mk] || { exp: 0, inc: 0, cats: {}, subs: {}, incSubs: {}, days: {}, agg: false, daily: false, n: 0, planned: 0, plannedInc: 0 };
 const firstMonth = () => Object.keys(IDX).sort()[0] || curMonth();
 const allMonthsDesc = () => {
   const out = []; let k = curMonth();
@@ -713,7 +721,7 @@ function viewHome() {
       <div class="hero-text">
         <span class="eyebrow" id="h-hero">Verfügbar · ${mName}</span>
         <div class="hero-big ${avail < 0 ? 'neg' : ''}">${avail < 0 ? '−' : ''}${money0(Math.abs(avail))}<span>CHF</span></div>
-        <p class="hero-sub">${m.inc ? `von CHF ${money0(m.inc)} Einnahmen · CHF ${money0(m.exp)} ausgegeben` : `CHF ${money0(m.exp)} ausgegeben · noch keine Einnahmen erfasst`}</p>
+        <p class="hero-sub">${m.inc ? `von CHF ${money0(m.inc)} Einnahmen · CHF ${money0(m.exp)} ausgegeben` : `CHF ${money0(m.exp)} ausgegeben · noch keine Einnahmen erfasst`}${m.planned ? ` <span class="hero-planned">davon CHF ${money0(m.planned)} geplant</span>` : ''}</p>
         <div class="hero-chips">
           <span class="soft-chip accent">${isCur ? `noch ${daysLeft} Tag${daysLeft > 1 ? 'e' : ''}` : 'abgeschlossen'}</span>
           ${isNaN(delta) ? '' : `<span class="soft-chip ${delta > 0 ? 'bad' : 'good'}">${delta > 0 ? '▲' : '▼'} ${nf0.format(Math.abs(delta * 100))}% vs. ${MS[mkM(addMonths(mk, -1)) - 1]}</span>`}
@@ -958,10 +966,11 @@ function viewList() {
     <span class="tb-spacer"></span>
     <form class="search" role="search" data-form="listsearch">${ICON.search}<input name="q" value="${esc(f.q)}" placeholder="Suchen (Beschreibung, Notiz, Betrag)" aria-label="Buchungen durchsuchen"></form>
   </div>
-  ${planned.length ? `<section class="card planned-card" aria-labelledby="h-planned">
-    <div class="card-head"><h2 id="h-planned">Geplant</h2><span class="sub">${planned.length} · zählt erst ab dem Datum${plannedSum ? ` · CHF ${money(plannedSum)}` : ''}</span></div>
+  ${planned.length ? `<details class="card planned-card">
+    <summary><span class="pl-t">🕒 Geplant <b>${planned.length}</b></span><span class="sub">zählt schon zur Monatssumme${plannedSum ? ` · CHF ${money(plannedSum)}` : ''}</span></summary>
+    <p class="pl-hint">Erscheint am Buchungstag in der Liste. Hier zum Ändern oder Löschen.</p>
     <ul class="txlist">${planned.map(t => txItem(t)).join('')}</ul>
-  </section>` : ''}
+  </details>` : ''}
   <section class="card">
     <div class="card-head"><h2>${list.length} ${list.length === 1 ? 'Buchung' : 'Buchungen'}</h2><span class="sub">Ausgaben CHF ${money(sumE)}${sumI ? ` · Einnahmen CHF ${money(sumI)}` : ''}</span></div>
     ${html || `<div class="empty">Keine Buchungen gefunden.</div>`}
@@ -1341,7 +1350,7 @@ function saveEntry(e) {
   const future = date > todayStr();
   if (!ED.orig && S.view === 'home' && !future) { S.month = date.slice(0, 7); S.day = date; }
   upsertTx(t);
-  toast(future ? `Geplant für ${relDate(date)}: CHF ${money(amount)} · erscheint dann in der Übersicht` : `${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.desc || t.sub}`, ED.orig ? null : () => removeTx([t.id]));
+  toast(future ? `Geplant für ${relDate(date)}: CHF ${money(amount)} · zählt schon zur Monatssumme, in der Liste ab dem Buchungstag` : `${ED.orig ? 'Gespeichert' : 'Erfasst'}: CHF ${money(amount)} · ${t.desc || t.sub}`, ED.orig ? null : () => removeTx([t.id]));
 }
 function deleteEntry() {
   if (ED.rule) {

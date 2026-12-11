@@ -1045,3 +1045,14 @@ dialog.sheet::backdrop { background: rgba(8, 5, 18, .6); -webkit-backdrop-filter
 /* Geplante Buchungen (Datum in der Zukunft) */
 .planned-card { background: linear-gradient(160deg, rgba(255, 196, 107, .12), rgba(255, 255, 255, .04)); }
 .tag.planned { border-color: rgba(255, 196, 107, .55); color: var(--sun); }
+.hero-planned { display: block; color: var(--sun); font-size: 13px; margin-top: 2px; }
+details.planned-card { padding: 0; }
+details.planned-card > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px; }
+details.planned-card > summary::-webkit-details-marker { display: none; }
+details.planned-card > summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); transform: rotate(45deg); transition: transform .15s; flex: none; margin-left: 4px; }
+details.planned-card[open] > summary::after { transform: rotate(-135deg); }
+.pl-t { font-weight: 600; white-space: nowrap; }
+.pl-t b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: rgba(255, 196, 107, .2); color: var(--sun); font-size: 12.5px; margin-left: 4px; }
+details.planned-card .sub { flex: 1; text-align: right; font-size: 13px; color: var(--ink-3); }
+.pl-hint { margin: 0 20px 4px; font-size: 13px; color: var(--ink-3); }
+details.planned-card .txlist { padding: 0 14px 12px; }
