@@ -2,7 +2,7 @@
    Daten: cashflow.json im OneDrive (PC direkt), Gerätespeicher (Handy), optional Abgleich über privates GitHub-Repo. */
 'use strict';
 
-const APP_VERSION = '3.2.0';
+const APP_VERSION = '3.2.1';
 
 /* ================= Stammdaten ================= */
 // Reihenfolge = feste Farbzuordnung (--c1 … --c8), Sonstiges = neutral (--c0)
@@ -497,7 +497,8 @@ function dataSection() {
       <div><span>Buchungen</span><b>${nTx} (davon ${nAgg} Monatssummen aus Excel)</b></div>
     </div>
     <div class="btn-row">
-      <button class="btn small primary" data-set="backup">Backup herunterladen</button>
+      ${on ? '<button class="btn small primary" data-set="sync">Jetzt abgleichen</button>' : ''}
+      <button class="btn small ${on ? '' : 'primary'}" data-set="backup">Backup herunterladen</button>
       ${MODE === 'local' && !on ? '<button class="btn small" data-set="share">Sichern (Datei teilen)</button>' : ''}
       <button class="btn small" data-set="load">Datei laden</button>
       ${MODE === 'dir' && !dir ? '<button class="btn small" data-set="dir">Ordner verbinden</button>' : ''}
@@ -1435,6 +1436,7 @@ function onSettingsAction(act) {
   if (act === 'cloud') openCloudDlg();
   else if (act === 'dir') { $('#settingsDlg').close(); connectDir(); }
   else if (act === 'backup') backup();
+  else if (act === 'sync') { cloudSync().then(() => { if ($('#settingsDlg').open) $('#setData').innerHTML = dataSection(); toast(cloudState.error ? 'Abgleich fehlgeschlagen' : 'Abgeglichen'); }); }
   else if (act === 'share') shareFile();
   else if (act === 'load') $('#fileInput').click();
   else if (act === 'csv') exportCSV(S.tx, `cashflow-alle-${todayStr()}.csv`);

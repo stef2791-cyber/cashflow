@@ -1064,3 +1064,11 @@ details.planned-card .txlist { padding: 0 14px 12px; }
 .span-box { margin-top: 10px; }
 .span-mode { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 999px; margin: 0; flex: none; min-width: 170px; }
 .span-mode button { padding: 8px 10px; font-size: 14px; }
+
+/* Handy: keine Kopfzeile (Begrüssung, Abgleich-Symbol) – Start direkt mit dem Monat.
+   Abgleich, Sichern und Backup: Einstellungen (Profil-Symbol unten). */
+@media (max-width: 760px) {
+  .topbar { display: none !important; }
+  .app { padding-top: max(14px, env(safe-area-inset-top)); }
+  .month-row { margin-top: 6px; }
+}
